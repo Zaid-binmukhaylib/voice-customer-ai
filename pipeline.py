@@ -106,23 +106,23 @@ def _load_done():
     if "error" not in prev.columns:
         return {}
     ok = prev[prev["error"] == ""]
-    return {str(r["id"]): r.to_dict() for _, r in ok.iterrows()}
+    return {r["id"]: r.to_dict() for _, r in ok.iterrows()}
 
 
 def _save(rows):
-    RESULTS_CSV.parent.mkdir(exist_ok=True)
     pd.DataFrame(rows).to_csv(RESULTS_CSV, index=False, encoding="utf-8-sig")
 
 
 def run(limit=None, resume=True):
+    RESULTS_CSV.parent.mkdir(exist_ok=True)
+
     df = pd.read_csv(config.TWEETS_CSV, dtype={"id": str, "conversation_id": str})
     if limit:
         df = df.head(limit)
 
-    done = _load_done() if resume else {}
-    done = {k: v for k, v in done.items() if k in set(df["id"])}
-
-    todo = [r for _, r in df.iterrows() if str(r["id"]) not in done]
+    ids = set(df["id"])
+    done = {k: v for k, v in _load_done().items() if k in ids} if resume else {}
+    todo = [r for _, r in df.iterrows() if r["id"] not in done]
 
     print(f"إجمالي الشكاوى : {len(df)}")
     if done:
