@@ -291,6 +291,16 @@ def freshness():
     return at, newest > at
 
 
+COST_PER_ROW = 0.0071
+
+
+def classify_cost():
+    if not config.TWEETS_CSV.exists():
+        return None, 0
+    rows = sum(1 for _ in config.TWEETS_CSV.open(encoding="utf-8-sig")) - 1
+    return rows * COST_PER_ROW, rows
+
+
 if "calls" not in st.session_state:
     st.session_state.calls = 0
 
@@ -412,6 +422,9 @@ with tab_analysis:
                 unsafe_allow_html=True,
             )
 
+    cost, rows = classify_cost()
+    cost_label = f"‏~${cost:.2f}" if cost else "التكلفة"
+
     st.write("")
     b1, b2, b3 = st.columns(3)
     with b1:
@@ -419,7 +432,7 @@ with tab_analysis:
     with b2:
         regen = st.button("إعادة توليد الرؤى — ‏~$0.002", width="stretch")
     with b3:
-        full = st.button("إعادة التصنيف الكامل — ‏~$0.30", width="stretch")
+        full = st.button(f"إعادة التصنيف الكامل — {cost_label}", width="stretch")
 
     if free:
         with st.spinner("حساب الإحصاءات..."):
@@ -439,8 +452,9 @@ with tab_analysis:
 
     if st.session_state.get("confirm_full"):
         st.markdown(
-            "<div class='meta-warn'>سيعيد تصنيف كل الشكاوى ويستبدل النتائج الحالية. "
-            "التكلفة التقديرية ‏~$0.30 وقد يستغرق دقائق.</div>",
+            f"<div class='meta-warn'>سيعيد تصنيف {rows} شكوى ويستبدل النتائج الحالية. "
+            f"التكلفة التقديرية ‏~${cost:.2f} والزمن ‏~{rows * 4.5 / 60:.0f} دقيقة. "
+            f"التقدير مبني على قياس فعلي لبرومتاتك الحالية، وقد يزيد لو طالت الشكاوى.</div>",
             unsafe_allow_html=True,
         )
         y, n, _ = st.columns([1, 1, 3])
