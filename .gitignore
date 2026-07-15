@@ -1,0 +1,26 @@
+# البيئة والمفاتيح السرية
+.env
+.env.bak
+.venv/
+venv/
+
+# بايثون
+__pycache__/
+*.pyc
+*.pyo
+
+# بيانات ومخرجات: تُعاد توليدها بالسلسلة، ولا تُرفع
+data/*.csv
+data/*.bak
+output/*.csv
+output/*.json
+output/*.xlsx
+evaluation/*.csv
+
+# احتفظ بالمجلدات الفارغة
+!data/.gitkeep
+!output/.gitkeep
+
+# نظام التشغيل
+.DS_Store
+Thumbs.db

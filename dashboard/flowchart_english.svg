@@ -1,0 +1,53 @@
+<svg width="680" height="620" viewBox="0 0 680 620" xmlns="http://www.w3.org/2000/svg" font-family="system-ui, -apple-system, 'Segoe UI', sans-serif">
+<title>Beneficiary Voice Platform — Process Flowchart</title>
+<defs>
+  <marker id="ah" markerWidth="9" markerHeight="9" refX="5" refY="3" orient="auto">
+    <path d="M0,0 L6,3 L0,6" fill="none" stroke="#6b6b6b" stroke-width="1.3"/>
+  </marker>
+</defs>
+
+<rect x="0" y="0" width="680" height="620" fill="#ffffff"/>
+
+<ellipse cx="340" cy="40" rx="60" ry="20" fill="#EAF3DE" stroke="#639922" stroke-width="1.5"/>
+<text x="340" y="45" text-anchor="middle" font-size="14" font-weight="600" fill="#365703">Start</text>
+<line x1="340" y1="60" x2="340" y2="72" stroke="#6b6b6b" stroke-width="1.5" marker-end="url(#ah)"/>
+
+<rect x="190" y="74" width="300" height="40" rx="6" fill="#E6F1FB" stroke="#378ADD" stroke-width="1.4"/>
+<text x="340" y="99" text-anchor="middle" font-size="14" fill="#042C53">Beneficiary Complaints via X</text>
+<line x1="340" y1="114" x2="340" y2="126" stroke="#6b6b6b" stroke-width="1.5" marker-end="url(#ah)"/>
+
+<rect x="190" y="128" width="300" height="40" rx="6" fill="#E6F1FB" stroke="#378ADD" stroke-width="1.4"/>
+<text x="340" y="153" text-anchor="middle" font-size="14" fill="#042C53">Data Collection</text>
+<line x1="340" y1="168" x2="340" y2="180" stroke="#6b6b6b" stroke-width="1.5" marker-end="url(#ah)"/>
+
+<rect x="190" y="182" width="300" height="40" rx="6" fill="#E6F1FB" stroke="#378ADD" stroke-width="1.4"/>
+<text x="340" y="207" text-anchor="middle" font-size="14" fill="#042C53">Data Preparation</text>
+<line x1="340" y1="222" x2="340" y2="234" stroke="#6b6b6b" stroke-width="1.5" marker-end="url(#ah)"/>
+
+<rect x="190" y="236" width="300" height="40" rx="6" fill="#E6F1FB" stroke="#378ADD" stroke-width="1.4"/>
+<text x="340" y="261" text-anchor="middle" font-size="14" font-weight="600" fill="#042C53">AI Analysis</text>
+<line x1="340" y1="276" x2="340" y2="288" stroke="#6b6b6b" stroke-width="1.5" marker-end="url(#ah)"/>
+
+<rect x="190" y="290" width="300" height="40" rx="6" fill="#E6F1FB" stroke="#378ADD" stroke-width="1.4"/>
+<text x="340" y="315" text-anchor="middle" font-size="14" fill="#042C53">Complaint Classification</text>
+<line x1="340" y1="330" x2="340" y2="342" stroke="#6b6b6b" stroke-width="1.5" marker-end="url(#ah)"/>
+
+<rect x="190" y="344" width="300" height="40" rx="6" fill="#E6F1FB" stroke="#378ADD" stroke-width="1.4"/>
+<text x="340" y="369" text-anchor="middle" font-size="14" fill="#042C53">Root Cause Analysis</text>
+<line x1="340" y1="384" x2="340" y2="396" stroke="#6b6b6b" stroke-width="1.5" marker-end="url(#ah)"/>
+
+<rect x="190" y="398" width="300" height="40" rx="6" fill="#E6F1FB" stroke="#378ADD" stroke-width="1.4"/>
+<text x="340" y="423" text-anchor="middle" font-size="14" fill="#042C53">Complaint Spread Analysis</text>
+<line x1="340" y1="438" x2="340" y2="450" stroke="#6b6b6b" stroke-width="1.5" marker-end="url(#ah)"/>
+
+<rect x="190" y="452" width="300" height="40" rx="6" fill="#FCEFC7" stroke="#D9A400" stroke-width="1.4"/>
+<text x="340" y="477" text-anchor="middle" font-size="14" fill="#6B5200">Executive Report &amp; Recommendations</text>
+<line x1="340" y1="492" x2="340" y2="504" stroke="#6b6b6b" stroke-width="1.5" marker-end="url(#ah)"/>
+
+<rect x="190" y="506" width="300" height="40" rx="6" fill="#EEEDFE" stroke="#7F77DD" stroke-width="1.4"/>
+<text x="340" y="531" text-anchor="middle" font-size="14" fill="#26215C">Interactive Dashboard (Power BI)</text>
+<line x1="340" y1="546" x2="340" y2="558" stroke="#6b6b6b" stroke-width="1.5" marker-end="url(#ah)"/>
+
+<ellipse cx="340" cy="580" rx="60" ry="20" fill="#EAF3DE" stroke="#639922" stroke-width="1.5"/>
+<text x="340" y="585" text-anchor="middle" font-size="14" font-weight="600" fill="#365703">End</text>
+</svg>
