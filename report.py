@@ -33,7 +33,6 @@ def _check(report, summary_text):
         if dept not in ALLOWED_DEPARTMENTS:
             warnings.append(f"إدارة خارج القائمة: {dept!r}")
 
-        # scale لازم يكون عددًا صحيحًا: "24 (54.5%)" نصًّا يكسر أي فرز أو جمع لاحق
         scale = rec.get("scale")
         if not isinstance(scale, int) or isinstance(scale, bool):
             warnings.append(f"scale ليس عددًا صحيحًا: {scale!r}  في: {dept}")

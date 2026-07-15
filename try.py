@@ -1,26 +1,11 @@
-r"""جرّب البرومت 1 و 2 على نص عربي.
-
-الصق الشكوى بين علامات التنصيص الثلاثية في TEXT ثم شغّل:
-    .\.venv\Scripts\python.exe try.py
-"""
-
 import sys
-
-# إصلاح ترميز كونسول ويندوز (بدونه يظهر العربي ملخبطاً)
-if sys.platform == "win32":
-    import ctypes
-
-    ctypes.windll.kernel32.SetConsoleOutputCP(65001)
-sys.stdout.reconfigure(encoding="utf-8")
 
 from pipeline import assign_department, classify
 from services.preprocessing import clean_text
 from services.taxonomy import NOT_APPLICABLE, snaps
 
-# ================== الصق الشكوى هنا ==================
 TEXT = """ماهي مشاريع الخبر والدمام
 """
-# =====================================================
 
 
 def main():

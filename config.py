@@ -4,8 +4,6 @@ from pathlib import Path
 
 from dotenv import load_dotenv
 
-# إصلاح ترميز كونسول ويندوز: بدونه يظهر العربي ملخبطاً وتُسقِط الأسهم البرنامج.
-# موضعه هنا لأن كل وحدات المشروع تستورد config، فيسري عليها جميعاً.
 if sys.platform == "win32":
     import ctypes
 

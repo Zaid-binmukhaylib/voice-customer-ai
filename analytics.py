@@ -20,7 +20,6 @@ def _dist(series):
 
 def compute(df=None):
     if df is None:
-        # keep_default_na: بدونها يحوّل pandas النص "N/A" إلى NaN فينكسر عدّ الإدارات
         df = pd.read_csv(RESULTS_CSV, keep_default_na=False)
 
     failed = df[df["error"].notna() & (df["error"] != "")]

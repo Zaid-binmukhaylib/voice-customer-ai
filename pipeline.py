@@ -13,7 +13,6 @@ MAX_WORKERS = 5
 RETRIES = 3
 BATCH = 25
 
-# أخطاء لا فائدة من مواصلة التشغيل بعدها: كل استدعاء تال يزيد الدين بلا نتيجة
 FATAL = re.compile(
     r"insufficient|credit|quota|billing|payment_required|invalid_api_key|"
     r"authentication|unauthorized|402|401",
@@ -91,14 +90,13 @@ def process(row):
         out["responsible_entity"] = entity
         out["assigned_department"] = assign_department(tweet, complaint_type, entity)
     except OutOfCredit:
-        raise  # لا يُبتلع: كل استدعاء تال يزيد الدين بلا نتيجة
+        raise
     except Exception as exc:
         out["error"] = str(exc)[:120]
     return out
 
 
 def _load_done():
-    """يقرأ ما صُنّف سابقًا. الصفوف الفاشلة لا تُعدّ منجزة فتُعاد محاولتها."""
     if not RESULTS_CSV.exists():
         return {}
     try:
@@ -138,7 +136,6 @@ def run(limit=None, resume=True):
     results = list(done.values())
     stopped = None
 
-    # الحفظ كل BATCH صفًا: لو انقطع التشغيل، ما صُنّف ودُفع ثمنه يبقى محفوظًا
     for start in range(0, len(todo), BATCH):
         chunk = todo[start : start + BATCH]
         try:

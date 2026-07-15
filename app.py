@@ -24,7 +24,6 @@ PROMPTS = [
     config.BASE_DIR / "prompts" / "prompt_3_executive_report.txt",
 ]
 
-# هوية صندوق التنمية العقارية المستخرجة من redf.gov.sa
 CSS = """
 <style>
 @import url('https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Arabic:wght@400;500;600;700&display=swap');
@@ -42,8 +41,6 @@ CSS = """
     --radius:          16px;
     --shadow:          0 2px 4px rgba(0,0,0,0.075);
 }
-
-/* Streamlit يفرض خطه على العناصر الداخلية، فالتعميم على كل نسل ضروري */
 html, body, .stApp, .stApp *,
 .stApp h1, .stApp h2, .stApp h3, .stApp p, .stApp div,
 .stApp span, .stApp button, .stApp textarea, .stApp label {
@@ -52,8 +49,6 @@ html, body, .stApp, .stApp *,
 .stApp { background: var(--page); direction: rtl; }
 .stApp * { direction: rtl; text-align: right; }
 .stApp textarea { direction: rtl; text-align: right; }
-
-/* الترويسة */
 .redf-header {
     background: var(--redf-green);
     border-radius: var(--radius);
@@ -72,8 +67,6 @@ html, body, .stApp, .stApp *,
     font-size: 14px !important;
     margin: 0 !important;
 }
-
-/* التبويبات — Streamlit يستخدم role لا data-baseweb، ولونه الافتراضي غير مرئي هنا */
 .stTabs [role="tablist"] {
     gap: 6px;
     background: transparent;
@@ -90,8 +83,6 @@ html, body, .stApp, .stApp *,
     color: var(--redf-green) !important;
     border-bottom: 2px solid var(--redf-green) !important;
 }
-
-/* الأزرار */
 .stButton > button {
     border-radius: 8px;
     border: 1px solid var(--border);
@@ -126,8 +117,6 @@ html, body, .stApp, .stApp *,
     border-color: var(--redf-green) !important;
     box-shadow: 0 0 0 3px rgba(27,131,84,0.10) !important;
 }
-
-/* البطاقات */
 .card {
     background: var(--surface);
     border: 1px solid var(--border);
@@ -155,8 +144,6 @@ html, body, .stApp, .stApp *,
     margin: 0 0 4px 0;
 }
 .section-note { font-size: 12px; color: var(--ink-muted); margin: 0 0 14px 0; }
-
-/* الأشرطة: لون واحد، الطول يحمل المقدار */
 .viz-row { display: flex; align-items: center; gap: 12px; margin-bottom: 9px; }
 .viz-label {
     flex: 0 0 200px;
@@ -183,8 +170,6 @@ html, body, .stApp, .stApp *,
     font-weight: 500;
 }
 .viz-base { font-size: 11.5px; color: var(--ink-muted); margin-top: 12px; }
-
-/* نتائج التصنيف */
 .res {
     background: var(--redf-tint);
     border: 1px solid rgba(27,131,84,0.18);
@@ -194,8 +179,6 @@ html, body, .stApp, .stApp *,
 .res-key { font-size: 12px; color: var(--ink-secondary); margin-bottom: 5px; }
 .res-val { font-size: 16px; font-weight: 600; color: var(--redf-green); }
 .res-skip { font-size: 11.5px; color: var(--ink-muted); margin-top: 6px; line-height: 1.4; }
-
-/* التوصيات */
 .rec {
     background: var(--surface);
     border: 1px solid var(--border);

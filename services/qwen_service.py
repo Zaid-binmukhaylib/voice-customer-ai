@@ -5,7 +5,6 @@ import config
 
 def ask(prompt):
     client = OpenAI(api_key=config.QWEN_API_KEY, base_url=config.QWEN_BASE_URL)
-    # Qwen3.7-Max is streaming-only; a non-streaming call returns 400.
     stream = client.chat.completions.create(
         model=config.QWEN_MODEL,
         messages=[{"role": "user", "content": prompt}],

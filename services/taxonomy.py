@@ -40,7 +40,6 @@ NOT_A_COMPLAINT = "ليست شكوى"
 GENERAL_INQUIRY = "استفسار عام"
 NOT_APPLICABLE = "N/A"
 
-# أنواع لا تُسنَد لها إدارة — ليست شكوى تشغيلية تحتاج معالجة داخلية
 SKIP_ROUTING = {NOT_A_COMPLAINT, GENERAL_INQUIRY}
 
 _snaps = []
