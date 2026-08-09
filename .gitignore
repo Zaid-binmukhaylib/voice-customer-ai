@@ -20,6 +20,10 @@ output/*.xlsx
 !data/.gitkeep
 !output/.gitkeep
 
+# إعدادات المحررات
+.vscode/
+.idea/
+
 # نظام التشغيل
 .DS_Store
 Thumbs.db
