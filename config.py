@@ -22,6 +22,6 @@ X_TARGET_USERNAME = os.getenv("X_TARGET_USERNAME", "redfksa")
 
 REDFX_BASE_URL = os.getenv("REDFX_BASE_URL", "http://51.158.61.227:9090")
 
-QWEN_API_KEY = os.getenv("QWEN_API_KEY", "")
-QWEN_MODEL = os.getenv("QWEN_MODEL", "Qwen/Qwen3.7-Max")
-QWEN_BASE_URL = os.getenv("QWEN_BASE_URL", "https://api.together.xyz/v1")
+LLM_API_KEY = os.getenv("LLM_API_KEY", "")
+LLM_MODEL = os.getenv("LLM_MODEL", "qwen/qwen3.7-max")
+LLM_BASE_URL = os.getenv("LLM_BASE_URL", "https://openrouter.ai/api/v1")

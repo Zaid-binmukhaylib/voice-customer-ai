@@ -4,7 +4,7 @@ import re
 import analytics
 import config
 from services import taxonomy
-from services.qwen_service import ask
+from services.llm_service import ask
 
 REPORT_JSON = config.BASE_DIR / "output" / "executive_report.json"
 

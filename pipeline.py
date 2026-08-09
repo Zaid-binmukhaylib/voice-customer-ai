@@ -6,7 +6,7 @@ import pandas as pd
 
 import config
 from services import taxonomy
-from services.qwen_service import ask
+from services.llm_service import ask
 
 RESULTS_CSV = config.BASE_DIR / "output" / "results.csv"
 MAX_WORKERS = 5

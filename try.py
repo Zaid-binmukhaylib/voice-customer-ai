@@ -23,7 +23,7 @@ def main():
         complaint_type, entity = classify(cleaned)
     except Exception as exc:
         if "فلتر المحتوى" in str(exc):
-            sys.exit("!! رفضه فلتر المحتوى في Qwen Max")
+            sys.exit("!! رفضه فلتر المحتوى في الموديل")
         raise
 
     print()

@@ -4,9 +4,9 @@ import config
 
 
 def ask(prompt):
-    client = OpenAI(api_key=config.QWEN_API_KEY, base_url=config.QWEN_BASE_URL)
+    client = OpenAI(api_key=config.LLM_API_KEY, base_url=config.LLM_BASE_URL)
     stream = client.chat.completions.create(
-        model=config.QWEN_MODEL,
+        model=config.LLM_MODEL,
         messages=[{"role": "user", "content": prompt}],
         temperature=0,
         stream=True,
