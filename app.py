@@ -5,7 +5,6 @@ from datetime import datetime
 
 import streamlit as st
 
-import analytics
 import config
 from services import taxonomy
 
@@ -170,6 +169,15 @@ html, body, .stApp, .stApp *,
     font-weight: 500;
 }
 .viz-base { font-size: 11.5px; color: var(--ink-muted); margin-top: 12px; }
+.num-table { margin-bottom: 18px; }
+.num-table table { width: 100%; border-collapse: collapse; font-size: 13px; }
+.num-table th, .num-table td {
+    padding: 7px 10px;
+    text-align: right;
+    border-bottom: 1px solid var(--border);
+}
+.num-table th { color: var(--ink-muted); font-weight: 600; font-size: 12px; }
+.num-table td:not(:first-child) { width: 90px; color: var(--ink-muted); }
 .res {
     background: var(--redf-tint);
     border: 1px solid rgba(27,131,84,0.18);
@@ -273,6 +281,19 @@ def chart(title, note, dist, base):
     )
 
 
+def table(title, dist):
+    rows = "".join(
+        f"<tr><td>{html.escape(x['label'])}</td>"
+        f"<td>{x['count']}</td><td>{x['pct']}%</td></tr>"
+        for x in dist
+    )
+    return (
+        f"<div class='num-table'><div class='section-note'>{html.escape(title)}</div>"
+        f"<table><thead><tr><th>البند</th><th>العدد</th><th>النسبة</th></tr></thead>"
+        f"<tbody>{rows}</tbody></table></div>"
+    )
+
+
 def card(label, value, sub=""):
     sub_html = f"<div class='card-sub'>{html.escape(sub)}</div>" if sub else ""
     return (
@@ -291,19 +312,6 @@ def freshness():
     return at, newest > at
 
 
-COST_PER_ROW = 0.0071
-
-
-def classify_cost():
-    if not config.TWEETS_CSV.exists():
-        return None, 0
-    rows = sum(1 for _ in config.TWEETS_CSV.open(encoding="utf-8-sig")) - 1
-    return rows * COST_PER_ROW, rows
-
-
-if "calls" not in st.session_state:
-    st.session_state.calls = 0
-
 st.markdown(
     "<div class='redf-header'>"
     "<h1>صوت العميل</h1>"
@@ -316,22 +324,11 @@ tab_try, tab_analysis = st.tabs(["تجربة شكوى", "التحليل والر
 
 
 with tab_try:
-    st.markdown(
-        "<p class='meta'>الصق شكوى لتشغيل البرومت الأول (التصنيف) ثم الثاني (التوجيه).</p>",
-        unsafe_allow_html=True,
-    )
-
     text = st.text_area("نص الشكوى", height=150, placeholder="الصق نص الشكوى هنا...")
 
-    c_run, c_meta = st.columns([1, 4])
+    c_run, _ = st.columns([1, 4])
     with c_run:
         run = st.button("صنّف الشكوى", type="primary", width="stretch")
-    with c_meta:
-        st.markdown(
-            f"<p class='meta' style='padding-top:9px'>استدعاءات الموديل في هذه الجلسة: "
-            f"<b>{st.session_state.calls}</b></p>",
-            unsafe_allow_html=True,
-        )
 
     if run:
         if not text.strip():
@@ -346,7 +343,6 @@ with tab_try:
             try:
                 with st.spinner("جارٍ التصنيف والتوجيه..."):
                     complaint_type, entity = classify(cleaned)
-                    st.session_state.calls += 1
 
                     skip = None
                     if entity != taxonomy.REDF:
@@ -355,8 +351,6 @@ with tab_try:
                         skip = f"نوع الشكوى ({complaint_type}) لا يُسنَد لإدارة"
 
                     department = assign_department(cleaned, complaint_type, entity)
-                    if skip is None:
-                        st.session_state.calls += 1
 
                 st.markdown(
                     f"<div class='section'>"
@@ -397,7 +391,7 @@ with tab_try:
 
             except Exception as exc:
                 if "فلتر المحتوى" in str(exc):
-                    st.error("رفضه فلتر المحتوى في Qwen Max — الشكوى لم تُصنَّف.")
+                    st.error("رفضه فلتر المحتوى في الموديل — الشكوى لم تُصنَّف.")
                 else:
                     st.error(f"فشل التصنيف: {exc}")
 
@@ -410,68 +404,18 @@ with tab_analysis:
         at, stale = fresh
         when = datetime.fromtimestamp(at).strftime("%Y-%m-%d %H:%M")
         hours = (time.time() - at) / 3600
+        ago = f"{hours:.1f} ساعة" if hours < 48 else f"{hours / 24:.0f} يوم"
         if stale:
             st.markdown(
                 f"<div class='meta-warn'>البرومتات عُدّلت بعد آخر تصنيف. هذه الأرقام من تشغيل "
-                f"بتاريخ {when} (قبل {hours:.1f} ساعة) ولا تعكس البرومتات الحالية.</div>",
+                f"بتاريخ {when} (قبل {ago}) ولا تعكس البرومتات الحالية.</div>",
                 unsafe_allow_html=True,
             )
         else:
             st.markdown(
-                f"<p class='meta'>آخر تصنيف: {when} (قبل {hours:.1f} ساعة)</p>",
+                f"<p class='meta'>آخر تصنيف: {when} (قبل {ago})</p>",
                 unsafe_allow_html=True,
             )
-
-    cost, rows = classify_cost()
-    cost_label = f"‏~${cost:.2f}" if cost else "التكلفة"
-
-    st.write("")
-    b1, b2, b3 = st.columns(3)
-    with b1:
-        free = st.button("تحديث التحليل — مجاني", width="stretch")
-    with b2:
-        regen = st.button("إعادة توليد الرؤى — ‏~$0.002", width="stretch")
-    with b3:
-        full = st.button(f"إعادة التصنيف الكامل — {cost_label}", width="stretch")
-
-    if free:
-        with st.spinner("حساب الإحصاءات..."):
-            analytics.run()
-        st.rerun()
-
-    if regen:
-        with st.spinner("Prompt 3 — توليد الرؤى..."):
-            import report
-
-            report.run()
-            st.session_state.calls += 1
-        st.rerun()
-
-    if full:
-        st.session_state.confirm_full = True
-
-    if st.session_state.get("confirm_full"):
-        st.markdown(
-            f"<div class='meta-warn'>سيعيد تصنيف {rows} شكوى ويستبدل النتائج الحالية. "
-            f"التكلفة التقديرية ‏~${cost:.2f} والزمن ‏~{rows * 4.5 / 60:.0f} دقيقة. "
-            f"التقدير مبني على قياس فعلي لبرومتاتك الحالية، وقد يزيد لو طالت الشكاوى.</div>",
-            unsafe_allow_html=True,
-        )
-        y, n, _ = st.columns([1, 1, 3])
-        with y:
-            if st.button("تأكيد", type="primary", width="stretch"):
-                import pipeline
-
-                with st.spinner("جارٍ تصنيف كل الشكاوى..."):
-                    out = pipeline.run()
-                    st.session_state.calls += len(out)
-                    analytics.run()
-                st.session_state.confirm_full = False
-                st.rerun()
-        with n:
-            if st.button("إلغاء", width="stretch"):
-                st.session_state.confirm_full = False
-                st.rerun()
 
     st.write("")
 
@@ -555,11 +499,14 @@ with tab_analysis:
         )
 
         with st.expander("عرض الأرقام كجدول"):
-            st.dataframe(s["complaint_type_distribution"], width="stretch")
-            st.dataframe(s["responsible_entity_distribution"], width="stretch")
-            st.dataframe(s["department_distribution"], width="stretch")
+            st.markdown(
+                table("أنواع الشكاوى", s["complaint_type_distribution"])
+                + table("الجهات المسؤولة", s["responsible_entity_distribution"])
+                + table("الإدارات", s["department_distribution"]),
+                unsafe_allow_html=True,
+            )
     else:
-        st.info("لا يوجد ملخص. اضغط تحديث التحليل.")
+        st.info("لا يوجد ملخص. شغّل مرحلة analyze من سطر الأوامر.")
 
     if REPORT_JSON.exists():
         r = json.loads(REPORT_JSON.read_text(encoding="utf-8"))
@@ -593,4 +540,4 @@ with tab_analysis:
             unsafe_allow_html=True,
         )
     else:
-        st.info("لا يوجد تقرير. اضغط إعادة توليد الرؤى.")
+        st.info("لا يوجد تقرير. شغّل مرحلة report من سطر الأوامر.")
