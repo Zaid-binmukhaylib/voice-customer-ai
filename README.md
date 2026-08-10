@@ -99,6 +99,7 @@ services/
 ## مخطط سير العمل
 
 ```mermaid
+%%{init: {'theme':'base','themeVariables':{'edgeLabelBackground':'#ffffff','lineColor':'#8a8a8a'}}}%%
 flowchart TB
     START([البداية]) --> COLLECT[جمع شكاوى المستفيدين من منصة X]
 
@@ -132,5 +133,5 @@ flowchart TB
     class TYPE,ENTITY,ROUTE,OUT,DASH,INSIGHT,ACTION box
     class Q decision
 
-    linkStyle default stroke:#111,stroke-width:2px
+    linkStyle default stroke:#8a8a8a,stroke-width:2px
 ```
