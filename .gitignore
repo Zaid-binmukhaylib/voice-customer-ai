@@ -15,6 +15,7 @@ data/*.bak
 output/*.csv
 output/*.json
 output/*.xlsx
+output/backup_*/
 
 # احتفظ بالمجلدات الفارغة
 !data/.gitkeep

@@ -1,19 +1,17 @@
 @echo off
-chcp 65001 >nul
 cd /d "%~dp0"
 
 if not exist ".venv\Scripts\python.exe" (
-    echo لا توجد بيئة افتراضية في .venv
-    echo انشئها بـ:  python -m venv .venv  ثم  .venv\Scripts\pip install -r requirements.txt
+    echo .venv not found. Create it first:
+    echo   python -m venv .venv
+    echo   .venv\Scripts\pip install -r requirements.txt
     pause
     exit /b 1
 )
 
 echo.
-echo   صوت العميل - صندوق التنمية العقارية
-echo   http://localhost:8502
-echo.
-echo   لإيقاف الواجهة: أغلق هذه النافذة أو اضغط Ctrl+C
+echo   Voice of Customer - http://localhost:8502
+echo   Press Ctrl+C to stop.
 echo.
 
 start "" http://localhost:8502

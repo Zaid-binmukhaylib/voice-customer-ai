@@ -1,71 +1,162 @@
-from datetime import datetime, timezone
-
 import pandas as pd
 import requests
 
 import config
 
+API_URL = "https://api.x.com/2"
+
+ERRORS = {
+    401: "التوكن غير صالح — راجع X_BEARER_TOKEN في .env",
+    402: "نفد رصيد X API — اشحن الرصيد من developer.x.com",
+    403: "التطبيق لا يملك صلاحية القراءة — راجع إعدادات المشروع في developer.x.com",
+    429: "تجاوزت حد الطلبات — انتظر ربع ساعة ثم أعد المحاولة",
+}
+
+TWEET_FIELDS = "created_at,conversation_id,author_id,note_tweet,referenced_tweets"
+
+
+class OutOfCredit(RuntimeError):
+    pass
+
 
 def _get(path, params):
-    url = f"{config.REDFX_BASE_URL.rstrip('/')}{path}"
-    resp = requests.get(url, params=params, timeout=45)
+    if not config.X_BEARER_TOKEN:
+        raise RuntimeError("لم يُحدَّد X_BEARER_TOKEN في .env")
+
+    resp = requests.get(
+        f"{API_URL}{path}",
+        params=params,
+        headers={"Authorization": f"Bearer {config.X_BEARER_TOKEN}"},
+        timeout=45,
+    )
 
     if resp.status_code != 200:
-        raise RuntimeError(f"خطأ من REDF-X API ({resp.status_code}): {resp.text[:300]}")
+        reason = ERRORS.get(resp.status_code, resp.text[:300])
+        error = OutOfCredit if resp.status_code == 402 else RuntimeError
+        raise error(f"خطأ من X API ({resp.status_code}): {reason}")
 
     return resp.json()
 
 
-def fetch_source_tweets(username):
-    return _get("/api/user-tweets", {"input": username}).get("Entities") or []
+def _usernames(page):
+    return {u["id"]: u["username"] for u in page.get("includes", {}).get("users", [])}
 
 
-def fetch_replies(tweet_id):
-    return _get("/api/tweet-replies", {"tweet_id": tweet_id}).get("Entities") or []
+def _to_row(tweet, usernames):
+    text = (tweet.get("note_tweet") or {}).get("text") or tweet.get("text", "")
+    return {
+        "id": tweet["id"],
+        "created_at": tweet.get("created_at", ""),
+        "author_username": usernames.get(tweet.get("author_id"), ""),
+        "text": text.replace("\n", " ").strip(),
+        "conversation_id": tweet.get("conversation_id", ""),
+    }
 
 
-def fetch_complaints(username=None, max_tweets=100):
-    username = (username or config.X_TARGET_USERNAME).lstrip("@")
-    if not username:
+def _target_usernames():
+    return [u.strip().lstrip("@") for u in config.X_TARGET_USERNAME.split(",") if u.strip()]
+
+
+def build_query(usernames):
+    # المنشن يشمل الردود أيضًا، لأن X يضيف المنشن تلقائيًا لكل رد
+    mentions = " OR ".join(f"@{u}" for u in usernames)
+    excluded = " ".join(f"-from:{u}" for u in usernames)
+    return f"({mentions}) {excluded} -is:retweet"
+
+
+def fetch_complaints(usernames=None, max_tweets=100):
+    usernames = usernames or _target_usernames()
+    if not usernames:
         raise RuntimeError("لم يُحدَّد اسم المستخدم (X_TARGET_USERNAME).")
 
-    sources = fetch_source_tweets(username)
-    print(f"وُجدت {len(sources)} تغريدة للحساب @{username}")
+    # البحث الحديث يغطي آخر 7 أيام فقط
+    query = build_query(usernames)
+    print(f"البحث عن المنشن والردود على {', '.join('@' + u for u in usernames)} خلال آخر 7 أيام")
 
     collected = []
     seen = set()
+    next_token = None
 
-    for source in sources:
-        if len(collected) >= max_tweets:
-            break
+    while len(collected) < max_tweets:
+        params = {
+            "query": query,
+            "max_results": max(10, min(max_tweets - len(collected), 100)),
+            "tweet.fields": TWEET_FIELDS,
+            "expansions": "author_id",
+            "user.fields": "username",
+        }
+        if next_token:
+            params["next_token"] = next_token
 
-        parent_id = source.get("tweet_id", "")
-        for reply in fetch_replies(parent_id):
-            reply_id = reply.get("tweet_id", "")
-            author = reply.get("screen_name", "")
+        page = _get("/tweets/search/recent", params)
+        usernames = _usernames(page)
 
-            if author.lower() == username.lower():
+        for tweet in page.get("data") or []:
+            if tweet["id"] in seen:
                 continue
-            if not reply_id or reply_id in seen:
-                continue
-            seen.add(reply_id)
-
-            collected.append(
-                {
-                    "id": reply_id,
-                    "created_at": datetime.fromtimestamp(
-                        reply.get("timestamp", 0), tz=timezone.utc
-                    ).isoformat(),
-                    "author_username": author,
-                    "text": reply.get("tweet", "").replace("\n", " ").strip(),
-                    "conversation_id": parent_id,
-                }
-            )
-
-            if len(collected) >= max_tweets:
-                break
+            seen.add(tweet["id"])
+            collected.append(_to_row(tweet, usernames))
 
         print(f"   جُمِعت {len(collected)} شكوى/استفسار حتى الآن...")
+
+        next_token = page.get("meta", {}).get("next_token")
+        if not next_token:
+            break
+
+    return collected[:max_tweets]
+
+
+def fetch_replied_complaints(username=None, max_tweets=100, page_size=100, on_page=None):
+    # ردود الحساب نفسه، ومن كل رد التغريدة الأصلية التي رد عليها.
+    # الخط الزمني يصل لآخر 3200 تغريدة بلا حد الأيام السبعة.
+    username = (username or _target_usernames()[0]).lstrip("@")
+    user_id = _get(f"/users/by/username/{username}", {})["data"]["id"]
+    print(f"جلب التغريدات التي رد عليها @{username}")
+
+    collected = []
+    seen = set()
+    next_token = None
+
+    while len(collected) < max_tweets:
+        params = {
+            "max_results": max(5, min(page_size, 100)),
+            "exclude": "retweets",
+            "tweet.fields": TWEET_FIELDS,
+            "expansions": "referenced_tweets.id,referenced_tweets.id.author_id",
+            "user.fields": "username",
+        }
+        if next_token:
+            params["pagination_token"] = next_token
+
+        try:
+            page = _get(f"/users/{user_id}/tweets", params)
+        except OutOfCredit as exc:
+            print(f"   توقف: {exc}")
+            break
+
+        usernames = _usernames(page)
+        originals = {t["id"]: t for t in page.get("includes", {}).get("tweets", [])}
+
+        for reply in page.get("data") or []:
+            parent_id = next(
+                (r["id"] for r in reply.get("referenced_tweets", []) if r["type"] == "replied_to"),
+                None,
+            )
+            original = originals.get(parent_id)
+            if not original or original.get("author_id") == user_id:
+                continue
+            if original["id"] in seen:
+                continue
+            seen.add(original["id"])
+            collected.append(_to_row(original, usernames))
+
+        print(f"   جُمِعت {len(collected)} شكوى/استفسار حتى الآن...")
+        if on_page:
+            on_page(collected)
+
+        next_token = page.get("meta", {}).get("next_token")
+        if not next_token:
+            break
 
     return collected[:max_tweets]
 
@@ -78,8 +169,28 @@ def save_tweets(tweets, path=None):
     return path
 
 
-def run(max_tweets=100):
-    return save_tweets(fetch_complaints(max_tweets=max_tweets))
+def merge_tweets(tweets, path=None):
+    path = path or config.TWEETS_CSV
+    new = pd.DataFrame(tweets, dtype=str)
+    if path.exists():
+        new = pd.concat([pd.read_csv(path, dtype=str), new])
+    df = new.drop_duplicates(subset="id", keep="first")
+    df.to_csv(path, index=False, encoding="utf-8-sig")
+    return len(df)
+
+
+def run(max_tweets=100, source="mentions"):
+    if source == "replied":
+        # يُدمج مع الملف الحالي ويُحفظ بعد كل صفحة، فلا يضيع شيء لو نفد الرصيد
+        tweets = fetch_replied_complaints(max_tweets=max_tweets, on_page=merge_tweets)
+        total = merge_tweets(tweets)
+        print(f"أُضيفت {len(tweets)} شكوى — الإجمالي في {config.TWEETS_CSV}: {total}")
+        return config.TWEETS_CSV
+
+    tweets = fetch_complaints(max_tweets=max_tweets)
+    if not tweets:
+        raise RuntimeError("لم تُرجع X أي ردود خلال آخر 7 أيام — لم يُستبدل الملف الحالي.")
+    return save_tweets(tweets)
 
 
 if __name__ == "__main__":

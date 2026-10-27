@@ -11,7 +11,7 @@ ALL_STAGES = ["fetch"] + DEFAULT_STAGES
 def _fetch(args):
     from services import twitter_service
 
-    twitter_service.run(max_tweets=args.max_tweets)
+    twitter_service.run(max_tweets=args.max_tweets, source=args.source)
 
 
 def _prepare(args):
@@ -39,7 +39,7 @@ def _report(args):
 
 
 STAGES = {
-    "fetch": ("جلب الشكاوى من REDF-X API", _fetch),
+    "fetch": ("جلب الشكاوى من X API", _fetch),
     "prepare": ("تنظيف النصوص", _prepare),
     "classify": ("تصنيف وتوجيه (Prompt 1 + 2)", _classify),
     "analyze": ("حساب الإحصاءات", _analyze),
@@ -69,6 +69,12 @@ def main():
         help=f"مراحل مفصولة بفواصل. المتاح: {','.join(ALL_STAGES)}",
     )
     parser.add_argument("--max-tweets", type=int, default=100, help="سقف الشكاوى عند الجلب")
+    parser.add_argument(
+        "--source",
+        choices=["mentions", "replied"],
+        default="mentions",
+        help="mentions: منشن آخر 7 أيام (يستبدل الملف) — replied: ما رد عليه الحساب (يُدمج مع الملف)",
+    )
     parser.add_argument("--limit", type=int, default=None, help="سقف الشكاوى عند التصنيف")
     parser.add_argument(
         "--no-resume", action="store_true", help="أعد تصنيف كل شيء بدل الاستئناف"
