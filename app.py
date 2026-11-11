@@ -1,4 +1,6 @@
 import html
+import csv
+import hashlib
 import json
 import time
 from datetime import datetime
@@ -6,7 +8,7 @@ from datetime import datetime
 import streamlit as st
 
 import config
-from services import taxonomy
+from services import ml_classifier, taxonomy
 
 st.set_page_config(
     page_title="صوت العميل — صندوق التنمية العقارية",
@@ -17,12 +19,6 @@ st.set_page_config(
 RESULTS_CSV = config.BASE_DIR / "output" / "results.csv"
 SUMMARY_JSON = config.BASE_DIR / "output" / "summary.json"
 REPORT_JSON = config.BASE_DIR / "output" / "executive_report.json"
-PROMPTS = [
-    config.BASE_DIR / "prompts" / "prompt_1_classify.txt",
-    config.BASE_DIR / "prompts" / "prompt_2_rootcause.txt",
-    config.BASE_DIR / "prompts" / "prompt_3_executive_report.txt",
-]
-
 CSS = """
 <style>
 @import url('https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Arabic:wght@400;500;600;700&display=swap');
@@ -240,14 +236,6 @@ html, body, .stApp, .stApp *,
 }
 
 .meta { font-size: 12.5px; color: var(--ink-muted); }
-.meta-warn {
-    background: #fff8e6;
-    border: 1px solid #ffe08a;
-    border-radius: 10px;
-    padding: 11px 14px;
-    font-size: 13px;
-    color: #7a5c00;
-}
 </style>
 """
 st.markdown(CSS, unsafe_allow_html=True)
@@ -304,12 +292,49 @@ def card(label, value, sub=""):
     )
 
 
+def rec_card(i, rec):
+    # الإدارة المالكة والشريك والحجم والمؤشر من البيانات (analytics)، والإجراء والمبرر من برومت 3
+    owner = html.escape(rec.get("department", ""))
+    if rec.get("partner"):
+        owner += f" · مع {html.escape(rec['partner'])}"
+    indicator = (
+        f"<div class='rec-why'>مؤشر المتابعة: {html.escape(rec['indicator'])}</div>"
+        if rec.get("indicator") else ""
+    )
+    return (
+        f"<div class='rec'>"
+        f"<div class='rec-dept'><span>{i}. {owner}</span>"
+        f"<span class='rec-scale'>{rec.get('scale', '؟')} شكوى</span></div>"
+        f"<div class='rec-action'>{html.escape(rec.get('action', ''))}</div>"
+        f"<div class='rec-why'>المبرر: {html.escape(rec.get('rationale', ''))}</div>"
+        f"{indicator}</div>"
+    )
+
+
+def categories(s):
+    total = s["total_rows_processed"] - s["failed_rows"]
+    if "excluded_inquiries" in s:
+        counts = [
+            (taxonomy.COMPLAINT, s["total_complaints"]),
+            (taxonomy.INQUIRY, s["excluded_inquiries"]),
+            (taxonomy.UNSPECIFIED, s["excluded_unspecified"]),
+        ]
+    else:
+        counts = [
+            (taxonomy.COMPLAINT, s["total_complaints"]),
+            ("ليست شكوى", s["excluded_not_complaints"]),
+        ]
+    return total, [
+        {"label": label, "count": n, "pct": round(100 * n / max(total, 1), 1)}
+        for label, n in counts
+    ]
+
+
 def freshness():
     if not RESULTS_CSV.exists():
         return None
     at = RESULTS_CSV.stat().st_mtime
-    newest = max(p.stat().st_mtime for p in PROMPTS if p.exists())
-    return at, newest > at
+    return at
 
 
 st.markdown(
@@ -342,13 +367,13 @@ with tab_try:
 
             try:
                 with st.spinner("جارٍ التصنيف والتوجيه..."):
-                    complaint_type, entity = classify(cleaned)
+                    category, complaint_type, entity = classify(cleaned)
 
                     skip = None
-                    if entity != taxonomy.REDF:
+                    if category != taxonomy.COMPLAINT:
+                        skip = f"التصنيف ({category}) ليس شكوى، فلا يُسنَد لإدارة"
+                    elif entity != taxonomy.REDF:
                         skip = f"الجهة المسؤولة ({entity}) ليست الصندوق"
-                    elif complaint_type in taxonomy.SKIP_ROUTING:
-                        skip = f"نوع الشكوى ({complaint_type}) لا يُسنَد لإدارة"
 
                     department = assign_department(cleaned, complaint_type, entity)
 
@@ -364,8 +389,14 @@ with tab_try:
                 r1, r2, r3 = st.columns(3)
                 with r1:
                     st.markdown(
-                        f"<div class='res'><div class='res-key'>نوع الشكوى — Prompt 1</div>"
-                        f"<div class='res-val'>{html.escape(complaint_type)}</div></div>",
+                        f"<div class='res'><div class='res-key'>التصنيف ونوع الشكوى — Prompt 1</div>"
+                        f"<div class='res-val'>{html.escape(category)}"
+                        + (
+                            f" — {html.escape(complaint_type)}"
+                            if category == taxonomy.COMPLAINT
+                            else ""
+                        )
+                        + "</div></div>",
                         unsafe_allow_html=True,
                     )
                 with r2:
@@ -398,24 +429,23 @@ with tab_try:
 
 with tab_analysis:
     fresh = freshness()
+    if fresh is not None and (
+        not SUMMARY_JSON.exists() or SUMMARY_JSON.stat().st_mtime < fresh
+    ):
+        import analytics
+
+        analytics.run()
     if fresh is None:
         st.info("لا توجد نتائج بعد. شغّل التصنيف الكامل أولًا.")
     else:
-        at, stale = fresh
+        at = fresh
         when = datetime.fromtimestamp(at).strftime("%Y-%m-%d %H:%M")
         hours = (time.time() - at) / 3600
         ago = f"{hours:.1f} ساعة" if hours < 48 else f"{hours / 24:.0f} يوم"
-        if stale:
-            st.markdown(
-                f"<div class='meta-warn'>البرومتات عُدّلت بعد آخر تصنيف. هذه الأرقام من تشغيل "
-                f"بتاريخ {when} (قبل {ago}) ولا تعكس البرومتات الحالية.</div>",
-                unsafe_allow_html=True,
-            )
-        else:
-            st.markdown(
-                f"<p class='meta'>آخر تصنيف: {when} (قبل {ago})</p>",
-                unsafe_allow_html=True,
-            )
+        st.markdown(
+            f"<p class='meta'>آخر تصنيف: {when} (قبل {ago})</p>",
+            unsafe_allow_html=True,
+        )
 
     st.write("")
 
@@ -423,17 +453,70 @@ with tab_analysis:
         s = json.loads(SUMMARY_JSON.read_text(encoding="utf-8"))
         k = s["kpis"]
 
-        excluded = [f"{s['excluded_not_complaints']} ليست شكوى"]
-        if s["failed_rows"]:
-            excluded.append(f"{s['failed_rows']} فشل تصنيفه")
+        total, cats = categories(s)
+        failed = f"، و{s['failed_rows']} فشل تصنيفها" if s["failed_rows"] else ""
+        st.markdown(
+            chart(
+                "تصنيف الردود ",
+                "كل الأرقام بعده عن الشكاوى فقط؛ الاستفسارات وغير المحدد مستبعدة من التحليل",
+                cats,
+                f"{total} رد{failed}",
+            ),
+            unsafe_allow_html=True,
+        )
 
+        review_status = config.BASE_DIR / "output/prompt1_controlled/training_review_status.json"
+        if review_status.exists():
+            status = json.loads(review_status.read_text(encoding="utf-8"))
+            report_path = status.get("retrained_model_report")
+            if report_path:
+                from pathlib import Path
+
+                comparison_report = json.loads(Path(report_path).read_text(encoding="utf-8"))
+                current_inputs = all(
+                    Path(path).exists()
+                    and hashlib.sha256(Path(path).read_bytes()).hexdigest() == expected
+                    for path, expected in comparison_report["input_hashes"].items()
+                )
+                if current_inputs and not status.get("model_requires_retraining", True):
+                    comparison_path = Path(report_path).parent / "three_model_comparison.csv"
+                    with comparison_path.open(encoding="utf-8-sig", newline="") as handle:
+                        comparison_rows = list(csv.DictReader(handle))
+                    deepseek_model = "deepseek/deepseek-v4.1-flash-1017"
+                    sample_size = len(comparison_rows)
+                    agreement = sum(row["ML"] == row[deepseek_model] for row in comparison_rows)
+                    base_note = f"{sample_size} تغريدة (test) · يتفق النموذجان في {100 * agreement / sample_size:.1f}% منها"
+                    c_llm, c_ml = st.columns(2)
+                    for column, model_name, title in [
+                        (c_llm, deepseek_model, "DeepSeek (Prompt 1) على test"),
+                        (c_ml, "ML", "ML — E5-large + SVM على test"),
+                    ]:
+                        metrics = comparison_report["metrics"][model_name]
+                        distribution = [
+                            {"label": label,
+                             "count": sum(row[model_name] == label for row in comparison_rows),
+                             "pct": round(100 * sum(row[model_name] == label for row in comparison_rows) / sample_size, 1)}
+                            for label in taxonomy.CATEGORIES
+                        ]
+                        missing = sum(not row[model_name] for row in comparison_rows)
+                        if missing:
+                            distribution.append({"label": "بدون إجابة", "count": missing,
+                                                 "pct": round(100 * missing / sample_size, 1)})
+                        note = f"الدقة مقابل التصنيف البشري: {metrics['accuracy_pct']:.2f}% · {metrics['correct']} من {sample_size} صحيحة"
+                        with column:
+                            st.markdown(chart(title, note, distribution, base_note), unsafe_allow_html=True)
+                    st.caption("المقارنة على نفس عينة test والليبلات البشرية المراجعة. رد DeepSeek المقطوع محسوب ضمن الأخطاء.")
+                else:
+                    st.warning("تغيّرت بيانات التدريب أو التقييم؛ يلزم تحديث المقارنة قبل عرض النتائج.")
+
+        st.write("")
         m1, m2, m3, m4 = st.columns(4)
         with m1:
             st.markdown(
                 card(
                     "إجمالي الشكاوى",
                     s["total_complaints"],
-                    f"من {s['total_rows_processed']} صف، مستبعد {' و'.join(excluded)}",
+                    f"من {total} رد",
                 ),
                 unsafe_allow_html=True,
             )
@@ -508,7 +591,12 @@ with tab_analysis:
     else:
         st.info("لا يوجد ملخص. شغّل مرحلة analyze من سطر الأوامر.")
 
-    if REPORT_JSON.exists():
+    if REPORT_JSON.exists() and fresh is not None and REPORT_JSON.stat().st_mtime < fresh:
+        st.warning("التقرير التنفيذي أقدم من آخر تصنيف. لتحديثه شغّل: python main.py --stages report")
+
+    if REPORT_JSON.exists() and (
+        fresh is None or REPORT_JSON.stat().st_mtime >= fresh
+    ):
         r = json.loads(REPORT_JSON.read_text(encoding="utf-8"))
 
         insights = "".join(
@@ -523,19 +611,12 @@ with tab_analysis:
             unsafe_allow_html=True,
         )
 
-        recs = "".join(
-            f"<div class='rec'>"
-            f"<div class='rec-dept'>{html.escape(x.get('department',''))}"
-            f"<span class='rec-scale'>{x.get('scale', '؟')} شكوى</span></div>"
-            f"<div class='rec-action'>{html.escape(x.get('action',''))}</div>"
-            f"<div class='rec-why'>المبرر: {html.escape(x.get('rationale',''))}</div>"
-            f"</div>"
-            for x in r.get("recommendations", [])
-        )
+        recs = "".join(rec_card(i, x) for i, x in enumerate(r.get("recommendations", []), 1))
         st.markdown(
             f"<div class='section'>"
             f"<div class='section-title'>التوصيات التنفيذية</div>"
-            f"<div class='section-note'>مرتبة حسب حجم الأثر</div>"
+            f"<div class='section-note'>توصية لكل رؤية أعلاه وبنفس رقمها — الأحجام متداخلة، "
+            f"فالشكوى الواحدة قد تدخل في أكثر من نمط</div>"
             f"{recs}</div>",
             unsafe_allow_html=True,
         )

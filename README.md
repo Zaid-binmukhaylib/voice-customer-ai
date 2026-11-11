@@ -79,6 +79,15 @@ python main.py --stages fetch,prepare,classify,analyze,report
 - **تجربة شكوى** — لصق نص وتصنيفه مباشرة، يستدعي النموذج
 - **التحليل والرؤى** — المؤشرات والتوزيعات والتقرير، تُقرأ من `output/` بلا شبكة
 
+لتدريب المصنّف المحلي وتحديث مقارنة الاختبار بعد تحديث بيانات التقسيم:
+
+```powershell
+.venv\Scripts\python.exe train.py --predict
+.venv\Scripts\python.exe analytics.py
+```
+
+يحمّل أمر التدريب أوزان E5 Large عند أول تشغيل ويحفظ نتائج تصنيف ML التي تعرضها لوحة المقارنة في `output/`.
+
 ## البنية
 
 ```

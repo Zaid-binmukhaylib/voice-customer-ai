@@ -24,4 +24,5 @@ X_BEARER_TOKEN = os.getenv("X_BEARER_TOKEN", "")
 
 LLM_API_KEY = os.getenv("LLM_API_KEY", "")
 LLM_MODEL = os.getenv("LLM_MODEL", "qwen/qwen3-32b")
+PROMPT1_TEMPERATURE = 0.4
 LLM_BASE_URL = os.getenv("LLM_BASE_URL", "https://openrouter.ai/api/v1")

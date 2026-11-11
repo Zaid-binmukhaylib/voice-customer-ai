@@ -23,18 +23,20 @@ FATAL = re.compile(
 class OutOfCredit(Exception):
     pass
 
-P1 = (config.BASE_DIR / "prompts" / "prompt_1_classify.txt").read_text(encoding="utf-8")
-P2 = (config.BASE_DIR / "prompts" / "prompt_2_rootcause.txt").read_text(encoding="utf-8")
+# Qwen3 يفهم /no_think ويجاوب مباشرة بدون خطوات تفكير، وبهالطريقة قسنا دقة برومت 1
+NO_THINK = "\n\n/no_think"
+P1 = (config.BASE_DIR / "prompts" / "prompt_1_classify.txt").read_text(encoding="utf-8") + NO_THINK
+P2 = (config.BASE_DIR / "prompts" / "prompt_2_rootcause.txt").read_text(encoding="utf-8") + NO_THINK
 
 
 def _parse(raw):
     return json.loads(raw[raw.find("{"): raw.rfind("}") + 1])
 
 
-def _ask_json(prompt):
+def _ask_json(system, user, *, temperature=0):
     for attempt in range(RETRIES):
         try:
-            return _parse(ask(prompt))
+            return _parse(ask(system, user, temperature=temperature))
         except Exception as exc:
             if "data_inspection_failed" in str(exc):
                 raise RuntimeError("رفضه فلتر المحتوى") from exc
@@ -46,8 +48,12 @@ def _ask_json(prompt):
 
 
 def classify(tweet):
-    data = _ask_json(P1.replace("{{tweet}}", tweet))
+    data = _ask_json(P1, tweet, temperature=config.PROMPT1_TEMPERATURE)
+    category = taxonomy.snap(data.get("category"), taxonomy.CATEGORIES, taxonomy.UNSPECIFIED)
+    if category != taxonomy.COMPLAINT:
+        return category, taxonomy.NOT_APPLICABLE, taxonomy.NOT_APPLICABLE
     return (
+        category,
         taxonomy.snap(data.get("complaint_type"), taxonomy.COMPLAINT_TYPES, "أخرى"),
         taxonomy.snap(data.get("responsible_entity"), taxonomy.ENTITIES, "غير محدد"),
     )
@@ -56,15 +62,13 @@ def classify(tweet):
 def assign_department(tweet, complaint_type, entity):
     if entity != taxonomy.REDF:
         return taxonomy.NOT_APPLICABLE
-    if complaint_type in taxonomy.SKIP_ROUTING:
-        return taxonomy.NOT_APPLICABLE
 
-    prompt = (
-        P2.replace("{{tweet}}", tweet)
-        .replace("{{complaint_type}}", complaint_type)
-        .replace("{{responsible_entity}}", entity)
+    user = (
+        f"Complaint:\n{tweet}\n\n"
+        f"complaint_type: {complaint_type}\n"
+        f"responsible_entity: {entity}"
     )
-    value = _ask_json(prompt).get("assigned_department", "")
+    value = _ask_json(P2, user).get("assigned_department", "")
     if value == taxonomy.NOT_APPLICABLE:
         return value
     return taxonomy.snap(value, taxonomy.DEPARTMENTS, "أخرى")
@@ -79,13 +83,15 @@ def process(row):
         "text": row["text"],
         "clean_text": tweet,
         "conversation_id": row["conversation_id"],
+        "category": "",
         "complaint_type": "",
         "responsible_entity": "",
         "assigned_department": "",
         "error": "",
     }
     try:
-        complaint_type, entity = classify(tweet)
+        category, complaint_type, entity = classify(tweet)
+        out["category"] = category
         out["complaint_type"] = complaint_type
         out["responsible_entity"] = entity
         out["assigned_department"] = assign_department(tweet, complaint_type, entity)
@@ -170,3 +176,8 @@ def run(limit=None, resume=True):
 
 if __name__ == "__main__":
     run()
+    import analytics
+    import report
+
+    analytics.run()
+    report.run()

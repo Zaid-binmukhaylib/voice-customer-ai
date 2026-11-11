@@ -3,12 +3,16 @@ from openai import OpenAI
 import config
 
 
-def ask(prompt):
-    client = OpenAI(api_key=config.LLM_API_KEY, base_url=config.LLM_BASE_URL)
+def ask(system, user, *, temperature=0):
+    # بدون مهلة يعلّق الطلب أحيانًا عشر دقائق لو انقطع البث، فنقطعه بعد 3 دقائق ويُعاد
+    client = OpenAI(api_key=config.LLM_API_KEY, base_url=config.LLM_BASE_URL, timeout=180)
     stream = client.chat.completions.create(
         model=config.LLM_MODEL,
-        messages=[{"role": "user", "content": prompt}],
-        temperature=0,
+        messages=[
+            {"role": "system", "content": system},
+            {"role": "user", "content": user},
+        ],
+        temperature=temperature,
         stream=True,
     )
     parts = []

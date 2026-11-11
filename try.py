@@ -20,7 +20,7 @@ def main():
     print("=" * 62)
 
     try:
-        complaint_type, entity = classify(cleaned)
+        category, complaint_type, entity = classify(cleaned)
     except Exception as exc:
         if "فلتر المحتوى" in str(exc):
             sys.exit("!! رفضه فلتر المحتوى في الموديل")
@@ -28,6 +28,7 @@ def main():
 
     print()
     print("Prompt 1 — التصنيف")
+    print(f"   الفئة          : {category}")
     print(f"   نوع الشكوى     : {complaint_type}")
     print(f"   الجهة المسؤولة : {entity}")
 
@@ -36,7 +37,8 @@ def main():
     print()
     print("Prompt 2 — التوجيه")
     if department == NOT_APPLICABLE:
-        print(f"   الإدارة        : {department}  (تُخطّى — الجهة ليست الصندوق)")
+        reason = "ليست شكوى" if category != "شكوى" else "الجهة ليست الصندوق"
+        print(f"   الإدارة        : {department}  (تُخطّى — {reason})")
     else:
         print(f"   الإدارة        : {department}")
 

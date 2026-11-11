@@ -16,6 +16,7 @@ output/*.csv
 output/*.json
 output/*.xlsx
 output/backup_*/
+output/ml_embeddings/
 
 # احتفظ بالمجلدات الفارغة
 !data/.gitkeep
@@ -28,3 +29,12 @@ output/backup_*/
 # نظام التشغيل
 .DS_Store
 Thumbs.db
+output/prompt1_controlled/
+
+# Local datasets and generated experiment artifacts
+data/ml/
+outputs/
+output/*.npy
+output/*.joblib
+output/temp_compare/
+output/umap_runtime/

@@ -12,10 +12,13 @@ COMPLAINT_TYPES = [
     "استرجاع مبالغ",
     "عدم تنفيذ حكم قضائي",
     "شروط الاستحقاق أو رفض الطلب",
-    "استفسار عام",
-    "ليست شكوى",
     "أخرى",
 ]
+
+COMPLAINT = "شكوى"
+INQUIRY = "استفسار"
+UNSPECIFIED = "غير محدد"
+CATEGORIES = [COMPLAINT, INQUIRY, UNSPECIFIED]
 
 ENTITIES = [
     "صندوق التنمية العقارية",
@@ -36,11 +39,7 @@ DEPARTMENTS = [
 ]
 
 REDF = "صندوق التنمية العقارية"
-NOT_A_COMPLAINT = "ليست شكوى"
-GENERAL_INQUIRY = "استفسار عام"
 NOT_APPLICABLE = "N/A"
-
-SKIP_ROUTING = {NOT_A_COMPLAINT, GENERAL_INQUIRY}
 
 _snaps = []
 
