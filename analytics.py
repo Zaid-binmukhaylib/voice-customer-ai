@@ -1,17 +1,16 @@
 import json
+import re
 
 import pandas as pd
 
 import config
 from services import taxonomy
-from services.ml_classifier import REVISION
 
 RESULTS_CSV = config.BASE_DIR / "output" / "results.csv"
 SUMMARY_JSON = config.BASE_DIR / "output" / "summary.json"
-ML_CSV = config.BASE_DIR / "output" / "ml_predictions.csv"
 
 
-# البنوك كما تُكتب في التغريدات، عشان نعرف أي بنك يتكرر في الشكاوى
+# Bank names as written in tweets, used to find which bank recurs in complaints
 BANKS = {
     "مصرف الراجحي": "الراجحي",
     "البنك الأهلي": "الاهلي|الأهلي",
@@ -52,51 +51,18 @@ def _types_by_entity(complaints, top=3):
     return sorted(out, key=lambda d: -d["count"])
 
 
-def _ml_categories(ok, category):
-    if not ML_CSV.exists():
-        return None
-    ml = pd.read_csv(ML_CSV, dtype=str, keep_default_na=False)
-    if "encoder_revision" not in ml.columns:
-        return None
-    ml = ml[(ml["split"] == "test") & (ml["encoder_revision"] == REVISION)].set_index("id")
-    ids = ok["id"].astype(str)
-    found = ids.isin(ml.index).to_numpy()
-    if not found.any():
-        return None
-
-    llm = category[found].to_numpy()
-    rows = ml.loc[ids[found]]
-    pred = rows["ml"].to_numpy()
-    human = rows["label"].to_numpy()
-    total = int(found.sum())
-    pct = lambda n: round(100 * n / total, 1)
-    dist = lambda labels: [
-        {"label": c, "count": int((labels == c).sum()), "pct": pct((labels == c).sum())}
-        for c in taxonomy.CATEGORIES
-    ]
-    return {
-        "total": total,
-        "distribution": dist(pred),
-        "llm_distribution": dist(llm),
-        "encoder_revision": REVISION,
-        "agreement_pct": pct((pred == llm).sum()),
-        "ml_accuracy_pct": pct((pred == human).sum()),
-        "llm_accuracy_pct": pct((llm == human).sum()),
-    }
-
-
 PING_PONG = "تبادل المسؤولية بين الجهات"
 NO_REPLY = "عدم الرد أو ضعف المتابعة"
 OTHER = "أخرى"
-CONCENTRATION_MIN = 20  # أقل عدد شكاوى لنوع حتى نعدّ تركّزه على أشخاص قليلين
-TOP_PEOPLE = 3  # كم مشتكٍ نعرض في نمط التركّز
-RECENT_DAYS = 30  # "الأحدث" = آخر 30 يومًا قبل أحدث شكوى في البيانات
-# متابعة المستفيد والتواصل معه من اختصاص هذا القطاع في دليل التوجيه (برومت 2)
+CONCENTRATION_MIN = 20  # Minimum complaints of a type before we treat it as concentrated in a few people
+TOP_PEOPLE = 3  # How many complainers to show in the concentration pattern
+RECENT_DAYS = 30  # "Recent" = the last 30 days before the newest complaint in the data
+# Following up and communicating with beneficiaries belongs to this sector in the routing guide (Prompt 2)
 REPEAT_OWNER = "قطاع تجربة المواطن"
 
 
 def _people(n):
-    # تمييز العدد: 3-10 جمع، 11-99 مفرد منصوب، والباقي مفرد مجرور ("100 مشتكٍ")
+    # Arabic noun-number agreement: 3-10 plural, 11-99 singular accusative, otherwise singular genitive ("100 مشتكٍ")
     r = n % 100
     if 3 <= r <= 10:
         return f"{n} مشتكين"
@@ -110,7 +76,7 @@ def _complaints(n):
 
 
 def _dates(complaints):
-    # التواريخ القديمة بصيغة +00:00 والجديدة من X API بصيغة .000Z
+    # Older dates use the +00:00 format; newer ones from the X API use .000Z
     return pd.to_datetime(complaints["created_at"], format="ISO8601", utc=True)
 
 
@@ -119,11 +85,12 @@ MONTHS = ["يناير", "فبراير", "مارس", "أبريل", "مايو", "�
 
 
 def _peak(dates):
-    # أعلى يومين متتاليين بتوقيت الرياض: الشكاوى تتكدّس في أيام بعينها (يوما 25 و26 أكتوبر
-    # فيهما 40 شكوى تأخر دعم مقابل 2-6 في باقي أيام الأسبوع)
-    days = dates.dt.tz_convert("Asia/Riyadh").dt.floor("D").value_counts().sort_index()
+    # Busiest two consecutive days in Riyadh time: complaints pile up on specific days
+    # (e.g. Oct 25-26 had 40 support-delay complaints vs. 2-6 on the other days of the week)
+    local = dates.dt.tz_convert("Asia/Riyadh").dt.floor("D")
+    days = local.value_counts().sort_index()
     if days.empty:
-        return 0, ""
+        return 0, "", local.iloc[:0].index
     days = days.asfreq("D", fill_value=0)
     pairs = days + days.shift(-1, fill_value=0)
     d1 = pairs.idxmax()
@@ -132,13 +99,15 @@ def _peak(dates):
         label = f"يومي {d1.day} و{d2.day} {MONTHS[d1.month - 1]}"
     else:
         label = f"يومي {d1.day} {MONTHS[d1.month - 1]} و{d2.day} {MONTHS[d2.month - 1]}"
-    return int(pairs.max()), label
+    # The rows of those two days, to tell whether the peak comes from many posts or a single one
+    return int(pairs.max()), label, local[(local == d1) | (local == d2)].index
 
 
 def _patterns(complaints, with_dept, banks):
-    # كل نمط سطر مستقل فيه المقارنة محسوبة جاهزة، عشان برومت 3 يصيغها بس وما يحتاج
-    # يحسب أو يربط أرقام من سطور مختلفة. ومعه ما تحتاجه توصيته من البيانات (الإدارة
-    # المالكة والحجم ومؤشر المتابعة)، يُلحقه report.py بالتوصية بدل ما ينسخه الموديل
+    # Each pattern is a standalone line with the comparison already computed, so Prompt 3 only
+    # phrases it and never has to calculate or join numbers across lines. It also carries the data
+    # its recommendation needs (owning department, volume, follow-up indicator); report.py attaches
+    # that to the recommendation instead of having the model copy it
     types = complaints["complaint_type"].value_counts()
     people = complaints.groupby("complaint_type")["author_username"].nunique()
     pct = lambda n, total: round(100 * n / max(total, 1), 1)
@@ -147,7 +116,7 @@ def _patterns(complaints, with_dept, banks):
     out = []
 
     def routed(rows):
-        # أكثر إدارة أُسندت إليها هذه الشكاوى (شكاوى الصندوق منها فقط)
+        # The department these complaints were routed to most often (fund complaints only)
         d = with_dept.loc[with_dept.index.intersection(rows.index), "assigned_department"].value_counts()
         return (d.index[0], int(d.iloc[0])) if len(d) else ("", 0)
 
@@ -171,17 +140,22 @@ def _patterns(complaints, with_dept, banks):
         if dept:
             line += f"، أُسند منها {n} إلى {dept}"
         recent = dates[is_top & (dates > since)]
-        peak, days = _peak(recent)
+        peak, days, rows = _peak(recent)
         line += f"؛ وفي آخر {RECENT_DAYS} يومًا: {_complaints(len(recent))} منه"
         if peak:
-            line += f"، {peak} منها في {days}"
+            threads = complaints.loc[rows, "conversation_id"].value_counts()
+            line += (
+                f"، {peak} منها في {days}، في {len(threads)} من المنشورات المصدر، "
+                f"وأكبر منشورين منها تحتهما {int(threads.head(2).sum())}"
+            )
         pattern(
             line, dept, types[top],
             f"شكاوى {top} في أعلى يومين خلال آخر {RECENT_DAYS} يومًا: {peak}",
         )
 
     if banks:
-        # النوع الأكثر في الشكاوى اللي تذكر البنك، مع أصله، عشان ما يُكتب ذكر البنك كأنه جزء من نوع
+        # Most common type among complaints that mention the bank, with its base, so a bank mention
+        # is not written up as if it were part of a type
         bank = banks[0]["label"]
         named = complaints[complaints["clean_text"].astype(str).str.contains(BANKS[bank])]
         inside = named["complaint_type"].value_counts()
@@ -199,7 +173,7 @@ def _patterns(complaints, with_dept, banks):
     counts = complaints["author_username"].value_counts()
     repeat = counts[counts > 1]
     if len(repeat):
-        # ما بعد الشكوى الأولى لكل شخص هو اللي تمنعه متابعته من شكواه الثانية
+        # Every complaint after a person's first is what proper follow-up on the first would prevent
         later = int(repeat.sum() - len(repeat))
         later_share = f"{pct(later, len(complaints))}% من إجمالي الشكاوى"
         pattern(
@@ -223,7 +197,7 @@ def _patterns(complaints, with_dept, banks):
             )
         pattern(line, routed(rows)[0], types[NO_REPLY], f"شكاوى {NO_REPLY}: {types[NO_REPLY]}")
 
-    # الأنواع اللي لها سطر خاص بها فوق ما ندخلها هنا، عشان ما تتكرر رؤية على نفس النوع
+    # Types that already have their own line above are skipped here, so no insight repeats for the same type
     used = {types.index[0], PING_PONG, NO_REPLY, OTHER} if len(types) else set()
     ratio = (types / people)[(types >= CONCENTRATION_MIN) & ~types.index.isin(used)]
     if len(ratio):
@@ -241,10 +215,114 @@ def _patterns(complaints, with_dept, banks):
     return out
 
 
+def _coverage(df):
+    # Collection from X is uneven across months; without this table Prompt 3 would read a volume change as a change in the problem
+    month = _dates(df).dt.tz_convert("Asia/Riyadh").dt.strftime("%Y-%m")
+    is_complaint = (df["category"] == taxonomy.COMPLAINT).to_numpy()
+    months = pd.period_range(month.min(), month.max(), freq="M").strftime("%Y-%m")
+    return [
+        {
+            "month": m,
+            "replies": int((month == m).sum()),
+            "complaints": int(((month == m).to_numpy() & is_complaint).sum()),
+        }
+        for m in months
+    ]
+
+
+def _type_details(complaints, with_dept, since):
+    # Per-type details computed up front, so Prompt 3 can compare types and draw conclusions
+    # without calculating. A type's share within each period (not its raw count) is what is
+    # comparable, since collection volume varies between periods
+    recent = (_dates(complaints) > since).to_numpy()
+    n_recent, n_before = int(recent.sum()), int((~recent).sum())
+    pct = lambda n, total: round(100 * n / max(total, 1), 1)
+    out = []
+    for t, n in complaints["complaint_type"].value_counts().items():
+        is_t = (complaints["complaint_type"] == t).to_numpy()
+        part = complaints[is_t]
+        r = int((is_t & recent).sum())
+        depts = with_dept.loc[with_dept.index.intersection(part.index), "assigned_department"].value_counts()
+        out.append({
+            "label": t,
+            "count": int(n),
+            "people": int(part["author_username"].nunique()),
+            "top_people_complaints": int(part["author_username"].value_counts().head(TOP_PEOPLE).sum()),
+            "threads": int(part["conversation_id"].nunique()),
+            "before": int(n) - r,
+            "before_pct": pct(int(n) - r, n_before),
+            "recent": r,
+            "recent_pct": pct(r, n_recent),
+            "entities": [{"label": k, "count": int(v)} for k, v in part["responsible_entity"].value_counts().items()],
+            "top_department": {"label": depts.index[0], "count": int(depts.iloc[0])} if len(depts) else None,
+        })
+    return {"since": f"{since:%Y-%m-%d}", "before_total": n_before, "recent_total": n_recent, "types": out}
+
+
+def _top_threads(complaints, top=5):
+    # Complaints are replies under posts; peak days may be replies to a single post rather than a general problem
+    dates = _dates(complaints).dt.tz_convert("Asia/Riyadh")
+    out = []
+    for thread, part in complaints.groupby("conversation_id"):
+        types = part["complaint_type"].value_counts()
+        out.append({
+            "count": int(len(part)),
+            "people": int(part["author_username"].nunique()),
+            "first_day": f"{dates[part.index].min():%Y-%m-%d}",
+            "top_type": types.index[0],
+            "top_type_count": int(types.iloc[0]),
+        })
+    return sorted(out, key=lambda d: -d["count"])[:top]
+
+
 def _bank_mentions(complaints):
     text = complaints["clean_text"].astype(str)
     out = [{"label": bank, "count": int(text.str.contains(pattern).sum())} for bank, pattern in BANKS.items()]
     return sorted([d for d in out if d["count"]], key=lambda d: -d["count"])
+
+
+# Text examples Prompt 3 reads to ground its actions; they never appear in the report, and numbers and evidence still come from the statistics
+EXAMPLES_HEADER = "أمثلة من نصوص الشكاوى"
+EXAMPLE_TYPES = 4  # Largest types only
+EXAMPLES_PER_TYPE = 5
+EXAMPLE_LENGTH = (60, 300)  # Shorter than this is unclear; longer bloats the summary
+
+
+def _mask(text):
+    # Long digit runs may be a phone, national ID or request number
+    return re.sub(r"\d{7,}", "[رقم]", text)
+
+
+def _examples(complaints):
+    # Deterministic selection, no model: newest first, from different complainers and source posts
+    # within the type, so a type's examples don't all come from one person or one thread
+    dates = _dates(complaints)
+    order = dates.sort_values(ascending=False, kind="stable").index
+    out = []
+    for complaint_type in complaints["complaint_type"].value_counts().index[:EXAMPLE_TYPES]:
+        authors, threads, picked = set(), set(), 0
+        for i in order:
+            row = complaints.loc[i]
+            if row["complaint_type"] != complaint_type:
+                continue
+            text = " ".join(str(row["clean_text"]).split())
+            if not EXAMPLE_LENGTH[0] <= len(text) <= EXAMPLE_LENGTH[1]:
+                continue
+            if row["author_username"] in authors or row["conversation_id"] in threads:
+                continue
+            authors.add(row["author_username"])
+            threads.add(row["conversation_id"])
+            out.append({
+                "id": f"م{len(out) + 1}",
+                "complaint_type": complaint_type,
+                "tweet_id": str(row["id"]),
+                "created_at": f"{dates[i]:%Y-%m-%d}",
+                "text": _mask(text),
+            })
+            picked += 1
+            if picked == EXAMPLES_PER_TYPE:
+                break
+    return out
 
 
 def compute(df=None):
@@ -267,6 +345,7 @@ def compute(df=None):
     authors = complaints["author_username"].nunique()
     repeated = int((complaints["author_username"].value_counts() > 1).sum())
     banks = _bank_mentions(complaints)
+    since = _dates(complaints).max() - pd.Timedelta(days=RECENT_DAYS) if len(complaints) else None
 
     return {
         "total_rows_processed": int(len(df)),
@@ -286,11 +365,15 @@ def compute(df=None):
         "types_by_entity": _types_by_entity(complaints),
         "bank_mentions": banks,
         "patterns": _patterns(complaints, with_dept, banks),
+        "coverage": _coverage(ok) if len(ok) else [],
+        "type_details": _type_details(complaints, with_dept, since) if len(complaints) else None,
+        "top_threads": _top_threads(complaints),
+        "source_threads": int(complaints["conversation_id"].nunique()),
         "period": {
             "start": f"{_dates(complaints).min():%Y-%m-%d}" if len(complaints) else None,
             "end": f"{_dates(complaints).max():%Y-%m-%d}" if len(complaints) else None,
         },
-        "ml_categories": _ml_categories(ok, category),
+        "examples": _examples(complaints) if len(complaints) else [],
         "kpis": {
             "distinct_authors": int(authors),
             "repeat_complainers": repeated,
@@ -323,8 +406,14 @@ def as_text(s):
         lines.append(f"فترة الشكاوى: من {s['period']['start']} إلى {s['period']['end']}")
     lines.append("")
 
+    if s.get("coverage"):
+        lines.append("تغطية البيانات (الردود المجلوبة في كل شهر؛ الجلب غير منتظم، فحجم الشهر لا يقيس حجم المشكلة):")
+        for d in s["coverage"]:
+            lines.append(f"- {d['month']}: الردود {d['replies']}، الشكاوى منها {d['complaints']}")
+        lines.append("")
+
     if s.get("patterns"):
-        lines.append("الأنماط الرئيسية (كل سطر مستقل بأرقامه):")
+        lines.append("مقارنات محسوبة مسبقًا (كل سطر مستقل بأرقامه):")
         for i, p in enumerate(s["patterns"], 1):
             lines.append(f"{i}. {p['line']}")
         lines.append("")
@@ -337,6 +426,37 @@ def as_text(s):
             line += f" من {_people(authors[d['label']])}"
         lines.append(line)
     lines.append("")
+
+    details = s.get("type_details")
+    if details:
+        since = details["since"]
+        lines.append(
+            f"تفاصيل كل نوع. الفترتان: قبل {since} ({_complaints(details['before_total'])})، "
+            f"ومنذ {since} ({_complaints(details['recent_total'])}). النسبة بين القوسين حصة النوع من شكاوى الفترة نفسها:"
+        )
+        for d in details["types"]:
+            entities = "، ".join(f"{e['label']} {e['count']}" for e in d["entities"])
+            line = (
+                f"- {d['label']}: {_complaints(d['count'])} من {_people(d['people'])}، في {d['threads']} من المنشورات المصدر؛ "
+                f"أكثر {_people(TOP_PEOPLE)} وراء {d['top_people_complaints']} منها؛ "
+                f"قبل {since}: {d['before']} ({d['before_pct']}%)، منذ {since}: {d['recent']} ({d['recent_pct']}%)؛ "
+                f"الجهة: {entities}"
+            )
+            if d["top_department"]:
+                line += f"؛ أكثر إدارة أُسند إليها: {d['top_department']['label']} {d['top_department']['count']}"
+            lines.append(line)
+        lines.append("")
+
+    if s.get("top_threads"):
+        lines.append(
+            f"المنشورات المصدر: الشكاوى ردود على منشورات، وعددها {s['source_threads']}. أكبر المنشورات بعدد الشكاوى تحتها:"
+        )
+        for d in s["top_threads"]:
+            lines.append(
+                f"- {_complaints(d['count'])} من {_people(d['people'])}، أول رد {d['first_day']}، "
+                f"أكثر نوع فيها: {d['top_type']} {d['top_type_count']}"
+            )
+        lines.append("")
 
     lines.append("توزيع الجهات المسؤولة:")
     for d in s["responsible_entity_distribution"]:
@@ -381,6 +501,19 @@ def as_text(s):
 
     lines.append(f"أكثر نوع شكوى: {s['top_complaint_type']}")
     lines.append(f"أكثر إدارة أُسندت إليها الشكاوى: {s['top_department']}")
+
+    if s.get("examples"):
+        lines.append("")
+        lines.append(
+            f"{EXAMPLES_HEADER} (مختارة آليًا من أكبر {EXAMPLE_TYPES} أنواع: الأحدث من مشتكين ومنشورات مختلفة في كل نوع. "
+            "ليست عينة إحصائية: لا تُعدّ، ولا يُنقل منها رقم ولا دليل):"
+        )
+        current = None
+        for e in s["examples"]:
+            if e["complaint_type"] != current:
+                current = e["complaint_type"]
+                lines.append(f"{current}:")
+            lines.append(f"- [{e['id']}] {e['text']}")
 
     return "\n".join(lines)
 

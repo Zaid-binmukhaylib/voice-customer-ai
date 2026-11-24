@@ -58,7 +58,7 @@ def _target_usernames():
 
 
 def build_query(usernames):
-    # المنشن يشمل الردود أيضًا، لأن X يضيف المنشن تلقائيًا لكل رد
+    # Mentions include replies too, because X adds the mention to every reply automatically
     mentions = " OR ".join(f"@{u}" for u in usernames)
     excluded = " ".join(f"-from:{u}" for u in usernames)
     return f"({mentions}) {excluded} -is:retweet"
@@ -69,7 +69,7 @@ def fetch_complaints(usernames=None, max_tweets=100):
     if not usernames:
         raise RuntimeError("لم يُحدَّد اسم المستخدم (X_TARGET_USERNAME).")
 
-    # البحث الحديث يغطي آخر 7 أيام فقط
+    # Recent search only covers the last 7 days
     query = build_query(usernames)
     print(f"البحث عن المنشن والردود على {', '.join('@' + u for u in usernames)} خلال آخر 7 أيام")
 
@@ -107,8 +107,8 @@ def fetch_complaints(usernames=None, max_tweets=100):
 
 
 def fetch_replied_complaints(username=None, max_tweets=100, page_size=100, on_page=None):
-    # ردود الحساب نفسه، ومن كل رد التغريدة الأصلية التي رد عليها.
-    # الخط الزمني يصل لآخر 3200 تغريدة بلا حد الأيام السبعة.
+    # The account's own replies, and for each reply the original tweet it answered.
+    # The timeline reaches the last 3,200 tweets without the 7-day limit.
     username = (username or _target_usernames()[0]).lstrip("@")
     user_id = _get(f"/users/by/username/{username}", {})["data"]["id"]
     print(f"جلب التغريدات التي رد عليها @{username}")
@@ -181,7 +181,7 @@ def merge_tweets(tweets, path=None):
 
 def run(max_tweets=100, source="mentions"):
     if source == "replied":
-        # يُدمج مع الملف الحالي ويُحفظ بعد كل صفحة، فلا يضيع شيء لو نفد الرصيد
+        # Merged into the existing file and saved after every page, so nothing is lost if credit runs out
         tweets = fetch_replied_complaints(max_tweets=max_tweets, on_page=merge_tweets)
         total = merge_tweets(tweets)
         print(f"أُضيفت {len(tweets)} شكوى — الإجمالي في {config.TWEETS_CSV}: {total}")

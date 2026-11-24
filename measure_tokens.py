@@ -15,7 +15,6 @@ PROMPTS = {
     "1": ("تصنيف التغريدة", "prompt_1_classify.txt"),
     "2": ("تحديد الإدارة", "prompt_2_rootcause.txt"),
     "3": ("التقرير التنفيذي", "prompt_3_executive_report.txt"),
-    "eval": ("تقييم التصنيف", "prompt_eval_3class.txt"),
 }
 
 

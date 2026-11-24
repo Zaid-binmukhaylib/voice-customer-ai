@@ -1,6 +1,8 @@
+import hashlib
 import json
 import re
 from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime, timedelta, timezone
 
 import pandas as pd
 
@@ -9,6 +11,9 @@ from services import taxonomy
 from services.llm_service import ask
 
 RESULTS_CSV = config.BASE_DIR / "output" / "results.csv"
+METADATA_JSON = config.BASE_DIR / "output" / "run_metadata.json"
+PROMPTS_DIR = config.BASE_DIR / "prompts"
+RIYADH = timezone(timedelta(hours=3))
 MAX_WORKERS = 5
 RETRIES = 3
 BATCH = 25
@@ -23,7 +28,7 @@ FATAL = re.compile(
 class OutOfCredit(Exception):
     pass
 
-# Qwen3 يفهم /no_think ويجاوب مباشرة بدون خطوات تفكير، وبهالطريقة قسنا دقة برومت 1
+# /no_think stays in the prompt because DeepSeek's test accuracy was measured with it (DeepSeek still reasons anyway)
 NO_THINK = "\n\n/no_think"
 P1 = (config.BASE_DIR / "prompts" / "prompt_1_classify.txt").read_text(encoding="utf-8") + NO_THINK
 P2 = (config.BASE_DIR / "prompts" / "prompt_2_rootcause.txt").read_text(encoding="utf-8") + NO_THINK
@@ -119,6 +124,30 @@ def _save(rows):
     pd.DataFrame(rows).to_csv(RESULTS_CSV, index=False, encoding="utf-8-sig")
 
 
+def _save_metadata(rows, failed, reused):
+    """Record the model and prompts that produced results.csv.
+
+    Only the run fields are updated; any other fields already in the file are kept as-is.
+    """
+    metadata = json.loads(METADATA_JSON.read_text(encoding="utf-8")) if METADATA_JSON.exists() else {}
+    metadata.update(
+        model=config.LLM_MODEL,
+        completed_at_riyadh=datetime.now(RIYADH).isoformat(timespec="seconds"),
+        rows=rows,
+        failed_rows=failed,
+        # Rows reused from a previous run (resume); they may come from a different model
+        reused_rows=reused,
+        prompt1_temperature=config.PROMPT1_TEMPERATURE,
+        prompt2_temperature=0,
+        prompt3_temperature=config.PROMPT3_TEMPERATURE,
+        prompt_hashes={
+            path.name: hashlib.sha256(path.read_bytes()).hexdigest()
+            for path in sorted(PROMPTS_DIR.glob("prompt_[123]_*.txt"))
+        },
+    )
+    METADATA_JSON.write_text(json.dumps(metadata, ensure_ascii=False, indent=2), encoding="utf-8")
+
+
 def run(limit=None, resume=True):
     RESULTS_CSV.parent.mkdir(exist_ok=True)
 
@@ -171,6 +200,7 @@ def run(limit=None, resume=True):
         print(f"   المصنَّف محفوظ ({len(out)} صف). اشحن الرصيد ثم أعد التشغيل — يكمل من حيث توقف.")
         raise SystemExit(2)
 
+    _save_metadata(rows=len(out), failed=failed, reused=len(done))
     return out
 
 

@@ -1,12 +1,14 @@
-# صوت العميل — صندوق التنمية العقارية
+# Voice of Customer — Real Estate Development Fund
 
-تحليل شكاوى المستفيدين المنشورة على منصة X: تصنيفها آليًا، إسنادها للإدارة المختصة، ثم توليد رؤى وتوصيات تنفيذية.
+An LLM pipeline that analyzes beneficiary complaints posted on X (Twitter): it classifies each complaint, routes it to the responsible department, and generates executive insights and recommendations.
 
-## ماذا يفعل
+## What it does
 
-يجمع تغريدات المستفيدين التي تذكر حساب العناية بالمستفيدين @RedfKsaCC في X، ويمرّرها على نموذج لغوي يحدد **نوع الشكوى** و**الجهة المسؤولة**، ثم يُسند شكاوى الصندوق إلى **الإدارة المختصة**. بعدها يحسب الإحصاءات محليًا ويولّد تقريرًا تنفيذيًا يُعرض في واجهة ويب.
+It collects tweets from beneficiaries that mention the fund's customer-care account (@RedfKsaCC) on X, and passes them to a language model that identifies the **complaint type** and the **responsible entity** (the fund or a partner bank). Complaints about the fund are then routed to the **responsible department**. Statistics are computed locally, and an executive report is generated and shown in a web dashboard.
 
-## التشغيل السريع
+The tweets, prompts and dashboard are in Arabic; the code and documentation are in English.
+
+## Quick start
 
 ```
 python -m venv .venv
@@ -14,121 +16,113 @@ python -m venv .venv
 copy .env.example .env
 ```
 
-ضع مفتاح OpenRouter وتوكن X في `.env` ثم:
+Put your OpenRouter key and X bearer token in `.env`, then:
 
 ```
 run.bat
 ```
 
-تفتح الواجهة على <http://localhost:8502>.
+The dashboard opens at <http://localhost:8502>.
 
-## الإعدادات
+## Configuration
 
-| المتغير | الوصف |
+| Variable | Description |
 |---|---|
-| `LLM_API_KEY` | مفتاح OpenRouter من <https://openrouter.ai/keys> |
-| `LLM_MODEL` | اسم النموذج، افتراضيًا `qwen/qwen3-32b` |
-| `LLM_BASE_URL` | رابط الـ API المتوافق مع OpenAI |
-| `X_BEARER_TOKEN` | Bearer Token من <https://developer.x.com> — الدفع حسب الاستخدام، نحو $0.005 لكل تغريدة |
-| `X_TARGET_USERNAME` | الحسابات التي تُجمع الشكاوى من المنشن والردود عليها، مفصولة بفواصل |
+| `LLM_API_KEY` | OpenRouter key from <https://openrouter.ai/keys> |
+| `LLM_MODEL` | Model name, default `deepseek/deepseek-v4.1-flash-1017` |
+| `LLM_BASE_URL` | OpenAI-compatible API base URL |
+| `X_BEARER_TOKEN` | Bearer token from <https://developer.x.com> (pay-per-use, about $0.005 per tweet) |
+| `X_TARGET_USERNAME` | Accounts whose mentions and replies are collected, comma-separated |
 
-`.env` يحتوي مفاتيح ولا يُرفع مع الكود. استخدم `.env.example` كقالب.
+`.env` holds your keys and is never committed. Use `.env.example` as the template.
 
-## السلسلة
+## Pipeline
 
-تُشغَّل المراحل من `main.py`، وكلٌ منها يعمل مستقلًا:
+Stages are run from `main.py`, and each one can run on its own:
 
 ```
 python main.py --stages fetch,prepare,classify,analyze,report
 ```
 
-| المرحلة | الوصف | المخرج |
+| Stage | Description | Output |
 |---|---|---|
-| `fetch` | جلب المنشن والردود من X API، آخر 7 أيام | `data/tweets.csv` |
-| `prepare` | تنظيف النصوص وحذف المكرر والفارغ | `data/tweets.csv` |
+| `fetch` | Fetch mentions and replies from the X API (last 7 days) | `data/tweets.csv` |
+| `prepare` | Clean text, drop duplicates and empty tweets | `data/tweets.csv` |
 | `classify` | Prompt 1 + Prompt 2 | `output/results.csv` |
-| `analyze` | حساب الإحصاءات محليًا، بلا شبكة | `output/summary.json` |
-| `report` | Prompt 3 — الرؤى والتوصيات | `output/executive_report.json` |
+| `analyze` | Compute statistics locally, no network | `output/summary.json` |
+| `report` | Prompt 3: insights and recommendations | `output/executive_report.json` |
 
-الافتراضي بدون `--stages` هو `prepare,classify,analyze,report`.
+Without `--stages` the default is `prepare,classify,analyze,report`.
 
-خيارات مفيدة: `--limit N` لتصنيف عدد محدود، و`--no-resume` لإعادة التصنيف من الصفر.
+Useful options: `--limit N` to classify only N tweets, and `--no-resume` to reclassify from scratch.
 
-## البرومتات
+## Prompts
 
-في مجلد `prompts/`، وتُقرأ من الملفات مباشرة — تعديلها لا يتطلب تعديل الكود.
+Prompts live in `prompts/` and are read from disk at runtime, so editing them needs no code change.
 
-1. `prompt_1_classify.txt` — نوع الشكوى والجهة المسؤولة
-2. `prompt_2_rootcause.txt` — الإدارة المختصة
-3. `prompt_3_executive_report.txt` — الرؤى والتوصيات
+1. `prompt_1_classify.txt`: complaint type and responsible entity
+2. `prompt_2_rootcause.txt`: responsible department
+3. `prompt_3_executive_report.txt`: insights and recommendations
 
-القوائم المسموح بها (أنواع الشكاوى، الجهات، الإدارات) معرّفة في `services/taxonomy.py`. أي قيمة يرجعها النموذج خارج القائمة تُقرَّب لأقرب قيمة مسموحة، وتُسجَّل كتحذير.
+The allowed values (complaint types, entities, departments) are defined in `services/taxonomy.py`. Any value the model returns outside these lists is snapped to the closest allowed value and logged as a warning.
 
-## ملاحظات تشغيلية
+## Operational notes
 
-**الاستئناف**: مرحلة `classify` تتخطى ما صُنِّف بنجاح سابقًا، وتحفظ بعد كل دفعة. لو نفد الرصيد تتوقف بخروج نظيف ويبقى المحفوظ سليمًا.
+**Resume**: the `classify` stage skips tweets that were already classified successfully and saves after every batch. If API credit runs out it exits cleanly and everything saved so far stays intact.
 
-**التحقق من الأرقام**: `report.py` يتأكد أن كل رقم يذكره النموذج في الرؤى والتوصيات وارد فعلًا في الإحصاءات، ويطبع تحذيرًا لأي رقم غير مطابق.
+**Number checks**: `report.py` verifies that every number the model cites in its insights and recommendations actually appears in the statistics, and quotes the evidence verbatim. Insights that break the rules are sent back to the model with feedback to rewrite.
 
-**التكلفة**: مرحلتا `classify` و`report` فقط تستدعيان النموذج. `analyze` والواجهة يعملان محليًا بلا تكلفة.
+**Cost**: only the `classify` and `report` stages call the model. `analyze` and the dashboard run locally at no cost.
 
-## الواجهة
+## Dashboard
 
-`app.py` على ستريملت، وفيها تبويبان:
+`app.py` is a Streamlit app with two tabs:
 
-- **تجربة شكوى** — لصق نص وتصنيفه مباشرة، يستدعي النموذج
-- **التحليل والرؤى** — المؤشرات والتوزيعات والتقرير، تُقرأ من `output/` بلا شبكة
+- **Try a complaint**: paste a tweet and classify it live (calls the model)
+- **Analysis & insights**: KPIs, distributions and the executive report, read from `output/` with no network calls
 
-لتدريب المصنّف المحلي وتحديث مقارنة الاختبار بعد تحديث بيانات التقسيم:
-
-```powershell
-.venv\Scripts\python.exe train.py --predict
-.venv\Scripts\python.exe analytics.py
-```
-
-يحمّل أمر التدريب أوزان E5 Large عند أول تشغيل ويحفظ نتائج تصنيف ML التي تعرضها لوحة المقارنة في `output/`.
-
-## البنية
+## Project structure
 
 ```
-main.py            تشغيل السلسلة
-pipeline.py        التصنيف والتوجيه، متوازٍ مع استئناف
-analytics.py       الإحصاءات والمؤشرات
-report.py          التقرير التنفيذي والتحقق منه
-app.py             واجهة ستريملت
-prepare_data.py    تنظيف البيانات
-try.py             تجربة شكوى واحدة من الطرفية
+main.py             Pipeline entry point
+pipeline.py         Classification and routing, parallel with resume
+analytics.py        Statistics and KPIs
+report.py           Executive report generation and validation
+app.py              Streamlit dashboard
+prepare_data.py     Data cleaning
+try.py              Classify a single complaint from the terminal
+measure_tokens.py   Measure token usage per prompt
 services/
-  llm_service.py   استدعاء النموذج
-  twitter_service.py  جلب الشكاوى
-  preprocessing.py    تنظيف النصوص
-  taxonomy.py         القوائم المعتمدة
+  llm_service.py       LLM client
+  twitter_service.py   Complaint collection from X
+  preprocessing.py     Text cleaning
+  taxonomy.py          Allowed categories and departments
 ```
 
-## مخطط سير العمل
+## Workflow
 
 ```mermaid
 %%{init: {'theme':'base','themeVariables':{'edgeLabelBackground':'#ffffff','lineColor':'#8a8a8a'}}}%%
 flowchart TB
-    START([البداية]) --> COLLECT[جمع شكاوى المستفيدين من منصة X]
+    START([Start]) --> COLLECT[Collect beneficiary complaints from X]
 
-    COLLECT --> TYPE[تحديد نوع الشكوى]
-    COLLECT --> ENTITY[تحديد الجهة المسؤولة]
+    COLLECT --> TYPE[Identify complaint type]
+    COLLECT --> ENTITY[Identify responsible entity]
 
-    TYPE --> Q{الشكوى تخص الصندوق؟}
+    TYPE --> Q{Is the complaint about the fund?}
     ENTITY --> Q
 
-    Q -->|نعم| ROUTE[إسنادها للإدارة المختصة]
-    Q -->|لا| OUT[خارج نطاق الصندوق]
+    Q -->|Yes| ROUTE[Route to responsible department]
+    Q -->|No| OUT[Outside the fund's scope]
 
-    ROUTE --> ANALYZE[تحليل الشكاوى وحساب المؤشرات]
+    ROUTE --> ANALYZE[Analyze complaints and compute KPIs]
     OUT --> ANALYZE
 
-    ANALYZE --> DASH[لوحة عرض تفاعلية]
-    ANALYZE --> INSIGHT[رؤى رئيسية]
-    ANALYZE --> ACTION[توصيات تنفيذية]
+    ANALYZE --> DASH[Interactive dashboard]
+    ANALYZE --> INSIGHT[Key insights]
+    ANALYZE --> ACTION[Executive recommendations]
 
-    DASH --> FIN([النهاية])
+    DASH --> FIN([End])
     INSIGHT --> FIN
     ACTION --> FIN
 

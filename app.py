@@ -1,6 +1,4 @@
 import html
-import csv
-import hashlib
 import json
 import time
 from datetime import datetime
@@ -8,7 +6,7 @@ from datetime import datetime
 import streamlit as st
 
 import config
-from services import ml_classifier, taxonomy
+from services import taxonomy
 
 st.set_page_config(
     page_title="صوت العميل — صندوق التنمية العقارية",
@@ -165,15 +163,6 @@ html, body, .stApp, .stApp *,
     font-weight: 500;
 }
 .viz-base { font-size: 11.5px; color: var(--ink-muted); margin-top: 12px; }
-.num-table { margin-bottom: 18px; }
-.num-table table { width: 100%; border-collapse: collapse; font-size: 13px; }
-.num-table th, .num-table td {
-    padding: 7px 10px;
-    text-align: right;
-    border-bottom: 1px solid var(--border);
-}
-.num-table th { color: var(--ink-muted); font-weight: 600; font-size: 12px; }
-.num-table td:not(:first-child) { width: 90px; color: var(--ink-muted); }
 .res {
     background: var(--redf-tint);
     border: 1px solid rgba(27,131,84,0.18);
@@ -269,19 +258,6 @@ def chart(title, note, dist, base):
     )
 
 
-def table(title, dist):
-    rows = "".join(
-        f"<tr><td>{html.escape(x['label'])}</td>"
-        f"<td>{x['count']}</td><td>{x['pct']}%</td></tr>"
-        for x in dist
-    )
-    return (
-        f"<div class='num-table'><div class='section-note'>{html.escape(title)}</div>"
-        f"<table><thead><tr><th>البند</th><th>العدد</th><th>النسبة</th></tr></thead>"
-        f"<tbody>{rows}</tbody></table></div>"
-    )
-
-
 def card(label, value, sub=""):
     sub_html = f"<div class='card-sub'>{html.escape(sub)}</div>" if sub else ""
     return (
@@ -292,22 +268,22 @@ def card(label, value, sub=""):
     )
 
 
-def rec_card(i, rec):
-    # الإدارة المالكة والشريك والحجم والمؤشر من البيانات (analytics)، والإجراء والمبرر من برومت 3
-    owner = html.escape(rec.get("department", ""))
-    if rec.get("partner"):
-        owner += f" · مع {html.escape(rec['partner'])}"
-    indicator = (
-        f"<div class='rec-why'>مؤشر المتابعة: {html.escape(rec['indicator'])}</div>"
-        if rec.get("indicator") else ""
+def insight_card(i, x):
+    # Every field comes from Prompt 3; report.py checks that an insight's numbers appear in its evidence
+    # and that the evidence is quoted verbatim from the statistics
+    if isinstance(x, str):  # Older report without evidence
+        x = {"insight": x}
+    evidence = "".join(
+        f"<div class='rec-why'>• {html.escape(quote)}</div>" for quote in x.get("evidence", [])
     )
+    if evidence:
+        evidence = (
+            f"<details class='rec-why'><summary>الدليل من الإحصاءات ({x.get('scale', '؟')} شكوى)</summary>"
+            f"{evidence}</details>"
+        )
     return (
-        f"<div class='rec'>"
-        f"<div class='rec-dept'><span>{i}. {owner}</span>"
-        f"<span class='rec-scale'>{rec.get('scale', '؟')} شكوى</span></div>"
-        f"<div class='rec-action'>{html.escape(rec.get('action', ''))}</div>"
-        f"<div class='rec-why'>المبرر: {html.escape(rec.get('rationale', ''))}</div>"
-        f"{indicator}</div>"
+        f"<div class='insight'><div class='insight-num'>{i}</div>"
+        f"<div><div>{html.escape(x.get('insight', ''))}</div>{evidence}</div></div>"
     )
 
 
@@ -465,50 +441,6 @@ with tab_analysis:
             unsafe_allow_html=True,
         )
 
-        review_status = config.BASE_DIR / "output/prompt1_controlled/training_review_status.json"
-        if review_status.exists():
-            status = json.loads(review_status.read_text(encoding="utf-8"))
-            report_path = status.get("retrained_model_report")
-            if report_path:
-                from pathlib import Path
-
-                comparison_report = json.loads(Path(report_path).read_text(encoding="utf-8"))
-                current_inputs = all(
-                    Path(path).exists()
-                    and hashlib.sha256(Path(path).read_bytes()).hexdigest() == expected
-                    for path, expected in comparison_report["input_hashes"].items()
-                )
-                if current_inputs and not status.get("model_requires_retraining", True):
-                    comparison_path = Path(report_path).parent / "three_model_comparison.csv"
-                    with comparison_path.open(encoding="utf-8-sig", newline="") as handle:
-                        comparison_rows = list(csv.DictReader(handle))
-                    deepseek_model = "deepseek/deepseek-v4.1-flash-1017"
-                    sample_size = len(comparison_rows)
-                    agreement = sum(row["ML"] == row[deepseek_model] for row in comparison_rows)
-                    base_note = f"{sample_size} تغريدة (test) · يتفق النموذجان في {100 * agreement / sample_size:.1f}% منها"
-                    c_llm, c_ml = st.columns(2)
-                    for column, model_name, title in [
-                        (c_llm, deepseek_model, "DeepSeek (Prompt 1) على test"),
-                        (c_ml, "ML", "ML — E5-large + SVM على test"),
-                    ]:
-                        metrics = comparison_report["metrics"][model_name]
-                        distribution = [
-                            {"label": label,
-                             "count": sum(row[model_name] == label for row in comparison_rows),
-                             "pct": round(100 * sum(row[model_name] == label for row in comparison_rows) / sample_size, 1)}
-                            for label in taxonomy.CATEGORIES
-                        ]
-                        missing = sum(not row[model_name] for row in comparison_rows)
-                        if missing:
-                            distribution.append({"label": "بدون إجابة", "count": missing,
-                                                 "pct": round(100 * missing / sample_size, 1)})
-                        note = f"الدقة مقابل التصنيف البشري: {metrics['accuracy_pct']:.2f}% · {metrics['correct']} من {sample_size} صحيحة"
-                        with column:
-                            st.markdown(chart(title, note, distribution, base_note), unsafe_allow_html=True)
-                    st.caption("المقارنة على نفس عينة test والليبلات البشرية المراجعة. رد DeepSeek المقطوع محسوب ضمن الأخطاء.")
-                else:
-                    st.warning("تغيّرت بيانات التدريب أو التقييم؛ يلزم تحديث المقارنة قبل عرض النتائج.")
-
         st.write("")
         m1, m2, m3, m4 = st.columns(4)
         with m1:
@@ -580,14 +512,6 @@ with tab_analysis:
             ),
             unsafe_allow_html=True,
         )
-
-        with st.expander("عرض الأرقام كجدول"):
-            st.markdown(
-                table("أنواع الشكاوى", s["complaint_type_distribution"])
-                + table("الجهات المسؤولة", s["responsible_entity_distribution"])
-                + table("الإدارات", s["department_distribution"]),
-                unsafe_allow_html=True,
-            )
     else:
         st.info("لا يوجد ملخص. شغّل مرحلة analyze من سطر الأوامر.")
 
@@ -599,25 +523,12 @@ with tab_analysis:
     ):
         r = json.loads(REPORT_JSON.read_text(encoding="utf-8"))
 
-        insights = "".join(
-            f"<div class='insight'><div class='insight-num'>{i}</div><div>{html.escape(x)}</div></div>"
-            for i, x in enumerate(r.get("key_insights", []), 1)
-        )
+        insights = "".join(insight_card(i, x) for i, x in enumerate(r.get("key_insights", []), 1))
         st.markdown(
             f"<div class='section'>"
             f"<div class='section-title'>الرؤى الرئيسية</div>"
             f"<div class='section-note'>مستخرجة من الإحصاءات أعلاه — كل رقم مذكور فيها وارد حرفيًا في الملخص</div>"
             f"{insights}</div>",
-            unsafe_allow_html=True,
-        )
-
-        recs = "".join(rec_card(i, x) for i, x in enumerate(r.get("recommendations", []), 1))
-        st.markdown(
-            f"<div class='section'>"
-            f"<div class='section-title'>التوصيات التنفيذية</div>"
-            f"<div class='section-note'>توصية لكل رؤية أعلاه وبنفس رقمها — الأحجام متداخلة، "
-            f"فالشكوى الواحدة قد تدخل في أكثر من نمط</div>"
-            f"{recs}</div>",
             unsafe_allow_html=True,
         )
     else:

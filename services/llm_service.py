@@ -4,7 +4,7 @@ import config
 
 
 def ask(system, user, *, temperature=0):
-    # بدون مهلة يعلّق الطلب أحيانًا عشر دقائق لو انقطع البث، فنقطعه بعد 3 دقائق ويُعاد
+    # Without a timeout a request can hang for ten minutes if the stream drops, so cut it at 3 minutes and retry
     client = OpenAI(api_key=config.LLM_API_KEY, base_url=config.LLM_BASE_URL, timeout=180)
     stream = client.chat.completions.create(
         model=config.LLM_MODEL,
